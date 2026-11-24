@@ -1,0 +1,504 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Batangas City Interactive Hazard Map</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        body { margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; display: flex; height: 100vh; }
+
+        /* Layout */
+        #map-container { flex: 1; position: relative; min-width: 0; }
+        #map { height: 100%; width: 100%; background: #f4f6f7; }
+        #sidebar { width: 400px; background: #f8f9fa; border-left: 1px solid #ccc; overflow-y: auto; padding: 20px; box-shadow: -2px 0 5px rgba(0,0,0,0.1); box-sizing: border-box; }
+
+        h2 { margin-top: 0; color: #2c3e50; font-size: 20px; border-bottom: 2px solid #3498db; padding-bottom: 10px; }
+        h4 { margin: 18px 0 8px; color: #2c3e50; }
+        .instruction { background: #eaf2f8; padding: 10px; border-radius: 5px; color: #2980b9; font-size: 14px; margin-bottom: 16px; text-align: center; }
+
+        /* Layer panel (on the map) */
+        #layer-panel { position: absolute; top: 10px; left: 55px; z-index: 1000; background: #fff; padding: 10px 12px; border-radius: 4px; box-shadow: 0 1px 5px rgba(0,0,0,0.4); font-size: 13px; width: 235px; max-height: calc(100% - 40px); overflow-y: auto; box-sizing: border-box; }
+        #layer-panel h5 { margin: 0 0 4px; font-size: 13px; color: #2c3e50; }
+        #layer-panel label { display: flex; align-items: center; gap: 6px; padding: 3px 0; cursor: pointer; }
+        #layer-panel .group { margin: 8px 0 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: #7f8c8d; }
+        #opacity-row { margin-top: 8px; font-size: 12px; color: #555; }
+        #opacity-row input { width: 100%; }
+
+        /* Legend (on the map) */
+        #legend { position: absolute; bottom: 24px; left: 10px; z-index: 1000; background: #fff; padding: 8px 12px; border-radius: 4px; box-shadow: 0 1px 5px rgba(0,0,0,0.4); font-size: 12px; max-width: 270px; max-height: 45%; overflow-y: auto; display: none; }
+        #legend h5 { margin: 0 0 2px; font-size: 12px; color: #2c3e50; }
+        #legend .lg-title { font-weight: 600; margin: 8px 0 2px; color: #2c3e50; }
+        #legend .lg-src { font-size: 10px; color: #888; margin-bottom: 2px; }
+        #legend .lg-row { display: flex; align-items: center; gap: 6px; padding: 1px 0; }
+        .sw { display: inline-block; width: 14px; height: 14px; border-radius: 2px; border: 1px solid rgba(0,0,0,.25); flex: none; }
+
+        /* Hazard results */
+        .hz-row { display: flex; align-items: center; gap: 10px; margin-bottom: 7px; padding: 8px 10px; border-radius: 4px; font-size: 14px; background: #fff; border: 1px solid #e3e7ea; border-left-width: 4px; }
+        .hz-row .hz-body { flex: 1; min-width: 0; }
+        .hz-row .hz-name { font-weight: 600; }
+        .hz-row .hz-detail { font-size: 12px; color: #555; margin-top: 2px; }
+        .badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
+        .sev-high { border-left-color: #e74c3c; } .sev-high .badge { background: #fdedec; color: #c0392b; }
+        .sev-moderate { border-left-color: #f1c40f; } .sev-moderate .badge { background: #fef9e7; color: #9a7d0a; }
+        .sev-low { border-left-color: #2ecc71; } .sev-low .badge { background: #e8f8f5; color: #1e8449; }
+        .sev-none { border-left-color: #bdc3c7; color: #7f8c8d; } .sev-none .badge { background: #ecf0f1; color: #7f8c8d; }
+
+        details { font-size: 13px; margin-top: 16px; }
+        details summary { cursor: pointer; color: #2c3e50; font-weight: 600; }
+        .ref-note { font-size: 12px; color: #777; margin: 6px 0; }
+        .facility-list { list-style: none; padding: 0; font-size: 14px; }
+        .facility-list li { padding: 5px 0; border-bottom: 1px dashed #ccc; }
+        .data-note { font-size: 12px; color: #666; background: #fff; border: 1px solid #e3e7ea; border-radius: 4px; padding: 10px; margin-top: 16px; line-height: 1.45; }
+
+        /* Weather card */
+        #weather-card { background: linear-gradient(135deg, #1a73e8 0%, #0d47a1 100%); color: #fff; border-radius: 8px; padding: 14px 16px; margin-bottom: 14px; font-size: 13px; display: none; }
+        #weather-card .wc-top { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+        #weather-card .wc-icon { font-size: 36px; line-height: 1; }
+        #weather-card .wc-temp { font-size: 28px; font-weight: 700; }
+        #weather-card .wc-desc { font-size: 13px; opacity: .85; }
+        #weather-card .wc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; font-size: 12px; opacity: .9; }
+        #weather-card .wc-label { font-weight: 600; }
+        #weather-card .wc-forecast { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.3); display: flex; gap: 8px; }
+        #weather-card .wc-day { flex: 1; text-align: center; font-size: 11px; }
+        #weather-card .wc-day .wc-di { font-size: 20px; }
+        #weather-loading { font-size: 12px; color: #888; padding: 6px 0; display: none; }
+
+        /* AI output */
+        #ai-output { background: #fff; padding: 15px; border-radius: 5px; color: #333; border: 1px solid #3498db; box-shadow: 0 2px 4px rgba(0,0,0,0.1); font-size: 14px; line-height: 1.6; }
+        #ai-loading { display: none; align-items: center; gap: 8px; font-size: 13px; color: #888; padding: 8px 0; }
+        #ai-loading .spinner { width: 16px; height: 16px; border: 2px solid #ccc; border-top-color: #3498db; border-radius: 50%; animation: spin .7s linear infinite; flex: none; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .info-box { position: absolute; top: 10px; right: 10px; z-index: 1000; background: white; padding: 8px 12px; border-radius: 4px; box-shadow: 0 1px 5px rgba(0,0,0,0.4); font-size: 14px; font-weight: bold; }
+        #map-toast { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 1000; background: #2c3e50; color: #fff; padding: 8px 14px; border-radius: 4px; font-size: 13px; opacity: 0; transition: opacity .3s; pointer-events: none; }
+        #map-toast.show { opacity: 1; }
+        #loading { position: absolute; inset: 0; z-index: 1100; background: #f4f6f7; display: flex; align-items: center; justify-content: center; color: #2c3e50; font-size: 16px; }
+
+        @media (max-width: 800px) {
+            body { flex-direction: column; }
+            #sidebar { width: 100%; height: 45vh; border-left: 0; border-top: 1px solid #ccc; }
+            #map-container { height: 55vh; flex: none; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="map-container">
+        <div id="map"></div>
+        <div id="loading">Loading Batangas City boundary…</div>
+        <div class="info-box">📍 Batangas City Interactive Map</div>
+
+        <div id="layer-panel">
+            <h5>Hazard layers</h5>
+            <div id="layer-list"></div>
+            <div id="opacity-row">
+                Layer opacity
+                <input type="range" id="opacity" min="20" max="100" value="70">
+            </div>
+        </div>
+
+        <div id="legend"></div>
+        <div id="map-toast">Click inside the Batangas City boundary</div>
+    </div>
+
+    <div id="sidebar">
+        <h2>Hazard Analysis</h2>
+        <div class="instruction">Turn on a hazard layer, then click anywhere inside Batangas City to see every mapped hazard at that exact spot.</div>
+
+        <div id="results" style="display: none;">
+            <h3 style="color: #e67e22; margin-bottom: 4px;">Selected location</h3>
+            <p style="font-size: 12px; color: #777; margin-top: 0;" id="location-coords"></p>
+
+            <h4>⚠️ Hazards at this point</h4>
+            <div id="hazard-results"></div>
+
+            <h4>&#x1F324;&#xFE0F; Live Weather</h4>
+            <div id="weather-loading">Fetching weather...</div>
+            <div id="weather-card">
+                <div class="wc-top">
+                    <div class="wc-icon" id="wc-icon">&#x1F321;</div>
+                    <div>
+                        <div class="wc-temp" id="wc-temp">--&#xB0;C</div>
+                        <div class="wc-desc" id="wc-desc">--</div>
+                    </div>
+                </div>
+                <div class="wc-grid">
+                    <span class="wc-label">&#x1F4A7; Rain:</span><span id="wc-rain">--</span>
+                    <span class="wc-label">&#x1F4A8; Wind:</span><span id="wc-wind">--</span>
+                    <span class="wc-label">&#x1F4A6; Humidity:</span><span id="wc-humid">--</span>
+                    <span class="wc-label">&#x1F441; Visibility:</span><span id="wc-vis">--</span>
+                </div>
+                <div class="wc-forecast" id="wc-forecast"></div>
+            </div>
+
+            <h4>&#x1F916; AI Advisory Summary</h4>
+            <div id="ai-loading"><div class="spinner"></div> Gemini AI is analyzing...</div>
+            <div id="ai-output">Click a point on the map to generate an AI advisory.</div>
+
+            <details>
+                <summary>Reference: barangay report data (PDFs)</summary>
+                <p class="ref-note" id="ref-note"></p>
+                <ul class="facility-list" id="facility-display"></ul>
+            </details>
+        </div>
+
+        <div class="data-note">
+            <strong>About the data.</strong> The hazard zones come from the official hazard maps of the Province of Batangas (Provincial Planning and Development Office), which use data from MGB, PHIVOLCS, PAGASA, NAMRIA and DOST. The zones were read from the map images and placed on the real coordinates using each map's grid, so edges can be off by a few hundred meters. The maps are at 1:300,000 to 1:500,000 scale and are indicative, not for site-level decisions. Built-up areas hide the hazard color on the official maps, so those spots take the nearest visible class.
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <script>
+        // ==========================================
+        // 1. OFFICIAL HAZARD LAYERS (embedded, no download or server needed)
+        // ==========================================
+        const LAYERS = [{"id":"flood","title":"Flood susceptibility","group":"Water","source":"MGB, Batangas PPDO","scale":"1:300,000","on":true,"bounds":[[13.499686592406833,120.9600678372885],[13.870037091036332,121.25012734797838]],"w":423,"h":540,"classes":[{"name":"Very high flood susceptibility","sev":"high","rgb":[136,160,209]},{"name":"High flood susceptibility","sev":"high","rgb":[184,145,251]},{"name":"Moderate flood susceptibility","sev":"moderate","rgb":[218,166,250]},{"name":"Low flood susceptibility","sev":"low","rgb":[197,197,197]}],"png":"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"},{"id":"rainls","title":"Rain-induced landslide","group":"Land","source":"PHIVOLCS REDAS 2011, Batangas PPDO","scale":"1:500,000","on":false,"bounds":[[13.499975761899533,120.95985586162716],[13.86972112464786,121.24976617552849]],"w":431,"h":550,"classes":[{"name":"High susceptibility","sev":"high","rgb":[225,99,101]},{"name":"Moderate susceptibility","sev":"moderate","rgb":[177,105,222]},{"name":"Low susceptibility","sev":"low","rgb":[252,225,84]}],"png":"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"},{"id":"eqls","title":"Earthquake-induced landslide","group":"Earthquake","source":"MGB, Batangas PPDO","scale":"1:500,000","on":false,"bounds":[[13.500304221193744,120.95995550126518],[13.869798316310247,121.25019195532677]],"w":396,"h":504,"classes":[{"name":"High exceedance","sev":"high","rgb":[230,80,80]},{"name":"Moderate exceedance","sev":"moderate","rgb":[197,64,240]},{"name":"Low exceedance","sev":"low","rgb":[248,153,61]},{"name":"No exceedance","sev":"none","rgb":[180,107,226]}],"png":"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"},{"id":"liq","title":"Liquefaction","group":"Earthquake","source":"PHIVOLCS REDAS 2011, Batangas PPDO","scale":"1:500,000","on":false,"bounds":[[13.500314609312433,120.95985576923076],[13.870054913625442,121.24975961538459]],"w":402,"h":513,"classes":[{"name":"High exceedance","sev":"high","rgb":[253,88,68]},{"name":"Moderate exceedance","sev":"moderate","rgb":[250,173,75]},{"name":"Low exceedance","sev":"low","rgb":[249,235,74]}],"png":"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"},{"id":"shaking","title":"Ground shaking","group":"Earthquake","source":"PHIVOLCS 2011, Batangas PPDO","scale":"1:500,000","on":false,"bounds":[[13.499778200885201,120.96022509160707],[13.869783982614935,121.24970336764963]],"w":395,"h":505,"classes":[{"name":"PEIS Intensity VIII and above","sev":"high","rgb":[252,112,120]},{"name":"PEIS Intensity VII","sev":"moderate","rgb":[246,173,237]},{"name":"PEIS Intensity VI","sev":"low","rgb":[211,142,248]}],"png":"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"},{"id":"tsunami","title":"Tsunami","group":"Water","source":"PHIVOLCS 2007, Batangas PPDO/PDRRMO","scale":"1:500,000","on":false,"bounds":[[13.500240816691324,120.96016996982658],[13.870299109226503,121.24973082683918]],"w":397,"h":507,"classes":[{"name":"Inundation > 1 m","sev":"low","rgb":[253,226,148]},{"name":"Inundation 1 to 1.99 m","sev":"moderate","rgb":[252,239,90]},{"name":"Inundation 2 to 2.99 m","sev":"moderate","rgb":[247,183,83]},{"name":"Inundation 3 to 3.99 m","sev":"high","rgb":[248,87,213]},{"name":"Inundation 4 to 4.99 m","sev":"high","rgb":[198,95,246]},{"name":"Inundation 5 to 6 m","sev":"high","rgb":[246,82,88]},{"name":"Inundation > 6 m","sev":"high","rgb":[194,23,22]}],"png":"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"},{"id":"surge","title":"Storm surge","group":"Water","source":"DOST-ASTI, PDRRMO, Batangas PPDO","scale":"1:500,000","on":false,"bounds":[[13.499999999999998,120.95998244130847],[13.86990291262136,121.24986993561814]],"w":398,"h":508,"classes":[{"name":"Inundation of >2 m to 3 m surges","sev":"high","rgb":[88,119,242]},{"name":"Inundation of >1 m to 2 m surges","sev":"moderate","rgb":[182,95,236]},{"name":"Inundation of 1 m surges","sev":"low","rgb":[254,240,72]}],"png":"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"},{"id":"slr","title":"Sea level rise (1 m)","group":"Water","source":"NAMRIA, Batangas PPDO","scale":"1:300,000","on":false,"bounds":[[13.500240683698063,120.9599487316959],[13.870346316478402,121.24986596521798]],"w":412,"h":526,"classes":[{"name":"0.7 to 1.2 m (waist deep)","sev":"high","rgb":[94,94,240]},{"name":"0.25 to 0.7 m (knee deep)","sev":"moderate","rgb":[156,95,244]},{"name":"0.1 to 0.25 m (ankle deep)","sev":"low","rgb":[212,166,244]}],"png":"iVBORw0KGgoAAAANSUhEUgAAAZwAAAIOCAYAAACMB7vsAAAEFUlEQVR42u3dqw7CMBiA0X/TiD1hMTwWhj5hBb4oFBNbQgvdzlEDR7PkSy8pEQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAC/dL8+q1EARjEbgrFjIzqA4NBtZiM6gODQbRlNdADBoYvb4zIZBUBwaBoWsQEgWi6tWUYDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABgWJMhYKuUSn0/57x4d4BdZkPA3tisfQYQHL4eG9EBBIe/iRGA4LCb/RpAcBAjQHA4fljEBoBouWdj3wYAAAAINw1AuH0ACIcGcPsAYIaD0ISj0oAZDgCCA4DgQLh5ABAcxAYQHMQGQHAQG0BwEBsACH+8BgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACMIaVSUyr1rL9/9goA9InN2rPgANAkNmeOjuAAIDgAR5DzMm35DgDCoQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+vQB1rGhzY3sreQAAAABJRU5ErkJggg=="},{"id":"drought","title":"Drought susceptibility","group":"Climate","source":"REDAS PHIVOLCS, NAMRIA, Batangas PPDO (March 2022)","scale":"1:500,000","on":false,"bounds":[[13.500114433933474,120.95977486644618],[13.870193774794018,121.24985372678705]],"w":362,"h":462,"classes":[{"name":"Index 0.20 to 0.39","sev":"low","rgb":[143,240,140]},{"name":"Index 0.40 to 0.59","sev":"low","rgb":[211,255,140]},{"name":"Index 0.60 to 0.79","sev":"moderate","rgb":[255,245,140]},{"name":"Index 0.80 to 0.99","sev":"high","rgb":[255,176,140]},{"name":"Index 1.0","sev":"high","rgb":[254,140,144]}],"png":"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"}];
+        const SEV_RANK = { high: 3, moderate: 2, low: 1, none: 0 };
+        const SEV_LABEL = { high: 'High', moderate: 'Moderate', low: 'Low', none: 'None' };
+
+        // ==========================================
+        // 2. REFERENCE DATA FROM YOUR PDFs (8 barangays only)
+        // ==========================================
+        const hazardDatabase = {
+            "alangilan":    { latlng: [13.78097, 121.06598], facilities: ["Kumintang Es (733m)", "Alangilan Rural Health Unit Iii (121m)"] },
+            "balagtas":     { latlng: [13.79517, 121.06589], facilities: ["Balagtas Es (862m)", "Balagtas Health Center (609m)"] },
+            "batangas city":{ latlng: [13.75584, 121.05695], facilities: ["Julian A. Pastor Memorial Elementary (572m)", "Batangas City Health Office (162m)"] },
+            "cuta":         { latlng: [13.74746, 121.05340], facilities: ["Julian A. Pastor Memorial Elementary (431m)", "Cuta Health Center (406m)"] },
+            "libjo":        { latlng: [13.73945, 121.06559], facilities: ["Libjo Es (802m)", "Libjo Main Health Center (900m)"] },
+            "dela paz":     { latlng: [13.63668, 121.09771], facilities: ["Dela Paz Itaas Es (462m)", "Haligue Silangan Health Center (2.9km)"] },
+            "san isidro":   { latlng: [13.72811, 121.07606], facilities: ["San Isidro Es (561m)", "San Isidro Rural Health Unit i (433m)"] },
+            "tabangao dao": { latlng: [13.69926, 121.08436], facilities: ["Dao Es (149m)", "Tabangao Dao Health Center (535m)"] }
+        };
+
+        // ==========================================
+        // 3. MAP INITIALIZATION (locked to Batangas City)
+        // ==========================================
+        const FALLBACK_BOUNDS = L.latLngBounds([13.50, 120.96], [13.87, 121.25]);
+
+        const map = L.map('map', { zoomControl: true, maxBoundsViscosity: 1.0, zoomSnap: 0.25 });
+        map.fitBounds(FALLBACK_BOUNDS);
+
+        // Draw order: base tiles < hazard layers < outside mask < city outline
+        map.createPane('hazard');  map.getPane('hazard').style.zIndex = 250;
+        map.createPane('mask');    map.getPane('mask').style.zIndex = 300;
+        map.createPane('outline'); map.getPane('outline').style.zIndex = 310;
+        map.getPane('hazard').style.pointerEvents = 'none';
+        map.getPane('mask').style.pointerEvents = 'none';
+        map.getPane('outline').style.pointerEvents = 'none';
+
+        const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors | Hazard maps: Province of Batangas PPDO',
+            referrerPolicy: 'strict-origin-when-cross-origin',
+            maxZoom: 18
+        }).addTo(map);
+
+        const batangasBoundaryUrl = 'https://services1.arcgis.com/RTK5Unh1Z71JKIiR/ArcGIS/rest/services/BatangasCity_BrgyBound_GADM34_diss/FeatureServer/0/query?where=1%3D1&outFields=*&outSR=4326&f=geojson';
+
+        let clickedMarker = null;
+        let cityRings = [];
+
+        function lockToBounds(bounds) {
+            const padded = bounds.pad(0.05);
+            map.setMaxBounds(padded);
+            tiles.options.bounds = padded;
+            map.fitBounds(bounds, { animate: false });
+            map.setMinZoom(map.getBoundsZoom(padded));
+        }
+
+        function addOutsideMask() {
+            const world = [[-90, -360], [-90, 360], [90, 360], [90, -360]];
+            const holes = cityRings.map(ring => ring.map(([lng, lat]) => [lat, lng]));
+            L.polygon([world, ...holes], { pane: 'mask', stroke: false, fillColor: '#f4f6f7', fillOpacity: 1, interactive: false }).addTo(map);
+        }
+
+        function collectOuterRings(geojson) {
+            const rings = [];
+            const features = geojson.type === 'FeatureCollection' ? geojson.features : [geojson];
+            features.forEach(f => {
+                const g = f.geometry || f;
+                if (g.type === 'Polygon') rings.push(g.coordinates[0]);
+                else if (g.type === 'MultiPolygon') g.coordinates.forEach(poly => rings.push(poly[0]));
+            });
+            return rings;
+        }
+
+        fetch(batangasBoundaryUrl)
+            .then(res => { if (!res.ok) throw new Error('Boundary request failed: ' + res.status); return res.json(); })
+            .then(data => {
+                cityRings = collectOuterRings(data);
+                const outline = L.geoJSON(data, { pane: 'outline', style: { color: '#2980b9', weight: 2.5, fillOpacity: 0 }, interactive: false });
+                addOutsideMask();
+                outline.addTo(map);
+                lockToBounds(outline.getBounds());
+            })
+            .catch(err => {
+                console.error(err);
+                cityRings = [];
+                lockToBounds(FALLBACK_BOUNDS);
+                showToast('Boundary data could not be loaded; showing approximate city area.');
+            })
+            .finally(() => { document.getElementById('loading').style.display = 'none'; });
+
+        window.addEventListener('resize', () => {
+            map.invalidateSize();
+            const b = map.options.maxBounds;
+            if (b) map.setMinZoom(map.getBoundsZoom(b));
+        });
+
+        // ==========================================
+        // 4. LAYERS: overlay, pixel lookup, panel, legend
+        // ==========================================
+        let layerOpacity = 0.7;
+
+        LAYERS.forEach(h => {
+            const url = 'data:image/png;base64,' + h.png;
+            h.overlay = L.imageOverlay(url, h.bounds, { pane: 'hazard', opacity: layerOpacity, interactive: false });
+            if (h.on) h.overlay.addTo(map);
+            // Hidden canvas copy of the image so a click can read the class at that exact pixel
+            h.ready = new Promise(resolve => {
+                const img = new Image();
+                img.onload = () => {
+                    const c = document.createElement('canvas');
+                    c.width = img.naturalWidth; c.height = img.naturalHeight;
+                    h.ctx = c.getContext('2d', { willReadFrequently: true });
+                    h.ctx.drawImage(img, 0, 0);
+                    resolve();
+                };
+                img.onerror = () => resolve();
+                img.src = url;
+            });
+        });
+
+        function lookup(h, lat, lng) {
+            if (!h.ctx) return { status: 'error' };
+            const [[s, w], [n, e]] = h.bounds;
+            if (lat < s || lat > n || lng < w || lng > e) return { status: 'none' };
+            const x = Math.min(h.w - 1, Math.max(0, Math.floor((lng - w) / (e - w) * h.w)));
+            const y = Math.min(h.h - 1, Math.max(0, Math.floor((n - lat) / (n - s) * h.h)));
+            const d = h.ctx.getImageData(x, y, 1, 1).data;
+            if (d[3] < 128) return { status: 'none' };
+            let best = 0, bestDist = Infinity;
+            h.classes.forEach((c, i) => {
+                const dist = Math.abs(c.rgb[0] - d[0]) + Math.abs(c.rgb[1] - d[1]) + Math.abs(c.rgb[2] - d[2]);
+                if (dist < bestDist) { bestDist = dist; best = i; }
+            });
+            return { status: 'found', cls: h.classes[best] };
+        }
+
+        function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+        const rgb = c => `rgb(${c[0]},${c[1]},${c[2]})`;
+
+        (function buildLayerPanel() {
+            const list = document.getElementById('layer-list');
+            let lastGroup = '';
+            LAYERS.forEach(h => {
+                if (h.group !== lastGroup) { list.insertAdjacentHTML('beforeend', `<div class="group">${esc(h.group)}</div>`); lastGroup = h.group; }
+                const label = document.createElement('label');
+                label.innerHTML = `<input type="checkbox" data-id="${h.id}" ${h.on ? 'checked' : ''}> <span>${esc(h.title)}</span>`;
+                list.appendChild(label);
+            });
+            list.addEventListener('change', e => {
+                const h = LAYERS.find(x => x.id === e.target.dataset.id);
+                if (!h) return;
+                if (e.target.checked) h.overlay.addTo(map); else map.removeLayer(h.overlay);
+                renderLegend();
+            });
+            document.getElementById('opacity').addEventListener('input', e => {
+                layerOpacity = e.target.value / 100;
+                LAYERS.forEach(h => h.overlay.setOpacity(layerOpacity));
+            });
+            L.DomEvent.disableClickPropagation(document.getElementById('layer-panel'));
+            L.DomEvent.disableScrollPropagation(document.getElementById('layer-panel'));
+        })();
+
+        function renderLegend() {
+            const box = document.getElementById('legend');
+            let html = '';
+            LAYERS.forEach(h => {
+                if (!map.hasLayer(h.overlay)) return;
+                html += `<div class="lg-title">${esc(h.title)}</div><div class="lg-src">${esc(h.source)} · ${esc(h.scale)}</div>`;
+                h.classes.forEach(c => { html += `<div class="lg-row"><span class="sw" style="background:${rgb(c.rgb)}"></span><span>${esc(c.name)}</span></div>`; });
+            });
+            box.innerHTML = html ? '<h5>Legend (official maps)</h5>' + html : '';
+            box.style.display = html ? 'block' : 'none';
+        }
+        renderLegend();
+        L.DomEvent.disableClickPropagation(document.getElementById('legend'));
+        L.DomEvent.disableScrollPropagation(document.getElementById('legend'));
+
+        // ==========================================
+        // 5. CLICK: READ EVERY HAZARD AT THE EXACT POINT
+        // ==========================================
+        function deg2rad(deg) { return deg * (Math.PI / 180); }
+        function getDistanceFromLatLonInKm(lat1, lon1, lat2, lon2) {
+            const R = 6371, dLat = deg2rad(lat2 - lat1), dLon = deg2rad(lon2 - lon1);
+            const a = Math.sin(dLat / 2) ** 2 + Math.cos(deg2rad(lat1)) * Math.cos(deg2rad(lat2)) * Math.sin(dLon / 2) ** 2;
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        }
+        function pointInRing(lat, lng, ring) {
+            let inside = false;
+            for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+                const xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+                if ((yi > lat) !== (yj > lat) && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+            }
+            return inside;
+        }
+        function isInsideCity(lat, lng) {
+            if (cityRings.length === 0) return true;
+            return cityRings.some(ring => pointInRing(lat, lng, ring));
+        }
+
+        let toastTimer = null;
+        function showToast(msg) {
+            const el = document.getElementById('map-toast');
+            el.textContent = msg; el.classList.add('show');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => el.classList.remove('show'), 3000);
+        }
+
+        let clickToken = 0;
+        map.on('click', async function (e) {
+            const { lat, lng } = e.latlng;
+            if (!isInsideCity(lat, lng)) { showToast('That point is outside Batangas City.'); return; }
+
+            if (clickedMarker) map.removeLayer(clickedMarker);
+            clickedMarker = L.marker([lat, lng]).addTo(map);
+
+            const token = ++clickToken;
+            document.getElementById('results').style.display = 'block';
+            document.getElementById('location-coords').innerText = `Clicked: ${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+
+            await Promise.all(LAYERS.map(h => h.ready));
+            if (token !== clickToken) return;
+
+            const rows = LAYERS.map(h => {
+                const r = lookup(h, lat, lng);
+                if (r.status === 'found') return { h, sev: r.cls.sev, text: r.cls.name, color: rgb(r.cls.rgb) };
+                if (r.status === 'error') return { h, sev: 'none', text: 'Layer could not be read', color: '#bdc3c7', error: true };
+                return { h, sev: 'none', text: 'Not in a mapped zone on the official map', color: '#ecf0f1' };
+            }).sort((a, b) => SEV_RANK[b.sev] - SEV_RANK[a.sev]);
+
+            document.getElementById('hazard-results').innerHTML = rows.map(r =>
+                `<div class="hz-row sev-${r.sev}"><span class="sw" style="background:${r.color}"></span>` +
+                `<div class="hz-body"><div class="hz-name">${esc(r.h.title)}</div><div class="hz-detail">${esc(r.text)}</div></div>` +
+                `<span class="badge">${r.error ? 'Error' : SEV_LABEL[r.sev]}</span></div>`).join('');
+
+            const names = s => rows.filter(r => r.sev === s).map(r => r.h.title.toLowerCase());
+            const high = names('high'), mod = names('moderate'), low = names('low');
+
+            // Reference: nearest barangay
+            let nearest = null, minDist = Infinity;
+            for (const [name, d] of Object.entries(hazardDatabase)) {
+                const dist = getDistanceFromLatLonInKm(lat, lng, d.latlng[0], d.latlng[1]);
+                if (dist < minDist) { minDist = dist; nearest = { name, d }; }
+            }
+            document.getElementById('ref-note').innerText =
+                `Nearest barangay with a PDF report: ${nearest.name.toUpperCase()} (${minDist.toFixed(1)} km from your click). Use it only if you are inside or next to it.`;
+            document.getElementById('facility-display').innerHTML = nearest.d.facilities.map(f => `<li>&#x1F4CD; ${esc(f)}</li>`).join('');
+
+            // ============================================================
+            // WEATHER: Open-Meteo (free, no API key required)
+            // ============================================================
+            const weatherCard = document.getElementById('weather-card');
+            const weatherLoading = document.getElementById('weather-loading');
+            weatherCard.style.display = 'none';
+            weatherLoading.style.display = 'block';
+
+            const WMO_ICON = { 0:'&#x2600;&#xFE0F;',1:'&#x1F324;&#xFE0F;',2:'&#x26C5;',3:'&#x2601;&#xFE0F;',45:'&#x1F32B;&#xFE0F;',48:'&#x1F32B;&#xFE0F;',51:'&#x1F326;&#xFE0F;',53:'&#x1F327;&#xFE0F;',55:'&#x1F327;&#xFE0F;',61:'&#x1F327;&#xFE0F;',63:'&#x1F327;&#xFE0F;',65:'&#x1F327;&#xFE0F;',71:'&#x1F328;&#xFE0F;',73:'&#x1F328;&#xFE0F;',75:'&#x1F328;&#xFE0F;',80:'&#x1F326;&#xFE0F;',81:'&#x1F327;&#xFE0F;',82:'&#x26C8;&#xFE0F;',95:'&#x26C8;&#xFE0F;',96:'&#x26C8;&#xFE0F;',99:'&#x26C8;&#xFE0F;' };
+            const WMO_DESC = { 0:'Clear sky',1:'Mainly clear',2:'Partly cloudy',3:'Overcast',45:'Foggy',48:'Icy fog',51:'Light drizzle',53:'Drizzle',55:'Heavy drizzle',61:'Light rain',63:'Rain',65:'Heavy rain',71:'Light snow',73:'Snow',75:'Heavy snow',80:'Light showers',81:'Showers',82:'Heavy showers',95:'Thunderstorm',96:'Thunderstorm + hail',99:'Heavy thunderstorm' };
+            const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+
+            fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lng.toFixed(4)}&current=temperature_2m,relativehumidity_2m,precipitation,weathercode,windspeed_10m,visibility&daily=weathercode,temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=Asia%2FManila&forecast_days=4`)
+                .then(r => r.json())
+                .then(wx => {
+                    if (token !== clickToken) return;
+                    const c = wx.current, fc = wx.daily;
+                    const wc = c.weathercode;
+                    document.getElementById('wc-icon').innerHTML = WMO_ICON[wc] || '&#x1F321;';
+                    document.getElementById('wc-temp').textContent = c.temperature_2m.toFixed(1) + '\u00B0C';
+                    document.getElementById('wc-desc').textContent = WMO_DESC[wc] || 'Unknown';
+                    document.getElementById('wc-rain').textContent = c.precipitation.toFixed(1) + ' mm';
+                    document.getElementById('wc-wind').textContent = c.windspeed_10m.toFixed(1) + ' km/h';
+                    document.getElementById('wc-humid').textContent = c.relativehumidity_2m + '%';
+                    document.getElementById('wc-vis').textContent = c.visibility >= 1000 ? (c.visibility/1000).toFixed(1)+' km' : c.visibility+' m';
+
+                    let fcHTML = '';
+                    for (let i = 1; i <= 3; i++) {
+                        const d = new Date(fc.time[i] + 'T00:00:00+08:00');
+                        fcHTML += `<div class="wc-day"><div>${DAYS[d.getDay()]}</div><div class="wc-di">${WMO_ICON[fc.weathercode[i]] || '&#x1F321;'}</div><div>${fc.temperature_2m_max[i].toFixed(0)}\u00B0/${fc.temperature_2m_min[i].toFixed(0)}\u00B0</div><div>${fc.precipitation_sum[i].toFixed(0)}mm</div></div>`;
+                    }
+                    document.getElementById('wc-forecast').innerHTML = fcHTML;
+                    weatherLoading.style.display = 'none';
+                    weatherCard.style.display = 'block';
+
+                    // ============================================================
+                    // AI ADVISORY: Gemini 1.5 Flash
+                    // ============================================================
+                    const aiOutput = document.getElementById('ai-output');
+                    const aiLoading = document.getElementById('ai-loading');
+                    aiOutput.style.display = 'none';
+                    aiLoading.style.display = 'flex';
+
+                    const hazardLines = rows.map(r => `- ${r.h.title}: ${r.text} (${r.sev})`).join('\n');
+                    const wxLine = `Temperature ${c.temperature_2m}\u00B0C, ${WMO_DESC[wc]||'Unknown'}, Rain ${c.precipitation}mm, Wind ${c.windspeed_10m}km/h, Humidity ${c.relativehumidity_2m}%, Visibility ${c.visibility}m`;
+                    const fcLine = [1,2,3].map(i => { const d2=new Date(fc.time[i]+'T00:00:00+08:00'); return `${DAYS[d2.getDay()]}: ${WMO_DESC[fc.weathercode[i]]||'Unknown'}, max ${fc.temperature_2m_max[i]}\u00B0C, rain ${fc.precipitation_sum[i]}mm`; }).join('; ');
+
+                    const prompt = `You are a disaster risk reduction expert for Batangas City, Philippines. A resident clicked map coordinates (${lat.toFixed(5)}, ${lng.toFixed(5)}).
+
+HAZARD DATA at this point:
+${hazardLines}
+
+CURRENT WEATHER: ${wxLine}
+
+3-DAY FORECAST: ${fcLine}
+
+Write a concise, practical safety advisory (3-5 sentences) for a resident at this location. Mention the most critical hazards detected, how the current or forecasted weather may worsen the risk, and one specific action they should take. Use plain, easy-to-understand language suitable for the general public. Begin with an overall risk level on its own line: RISK LEVEL: LOW / MODERATE / HIGH / CRITICAL`;
+
+                    fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=AIzaSyAb8RN6I_vJH1UcVaTuHARon-ZmaSzPYcs_vL0K-tphGyqinInA', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+                    })
+                    .then(r => r.json())
+                    .then(ai => {
+                        if (token !== clickToken) return;
+                        const text = ai?.candidates?.[0]?.content?.parts?.[0]?.text || 'AI advisory unavailable. Please check your API key.';
+                        aiOutput.innerHTML = text
+                            .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+                            .replace(/RISK LEVEL: (CRITICAL|HIGH)/g, '<span style="color:#c0392b;font-weight:700">RISK LEVEL: $1</span>')
+                            .replace(/RISK LEVEL: (MODERATE)/g, '<span style="color:#9a7d0a;font-weight:700">RISK LEVEL: $1</span>')
+                            .replace(/RISK LEVEL: (LOW)/g, '<span style="color:#1e8449;font-weight:700">RISK LEVEL: $1</span>')
+                            .replace(/\n/g, '<br>');
+                        aiOutput.style.display = 'block';
+                        aiLoading.style.display = 'none';
+                    })
+                    .catch(() => {
+                        aiOutput.textContent = 'AI advisory failed to load. Check network or API key.';
+                        aiOutput.style.display = 'block';
+                        aiLoading.style.display = 'none';
+                    });
+                })
+                .catch(() => {
+                    weatherLoading.textContent = 'Weather data unavailable.';
+                    // Still run AI without weather
+                    const aiOutput = document.getElementById('ai-output');
+                    const aiLoading = document.getElementById('ai-loading');
+                    aiOutput.style.display = 'none';
+                    aiLoading.style.display = 'flex';
+                    const hazardLines = rows.map(r => `- ${r.h.title}: ${r.text} (${r.sev})`).join('\n');
+                    const prompt = `You are a disaster risk reduction expert for Batangas City, Philippines. A resident clicked coordinates (${lat.toFixed(5)}, ${lng.toFixed(5)}) on the city hazard map.\n\nHAZARD DATA:\n${hazardLines}\n\nWrite a concise safety advisory (3-4 sentences). Begin with: RISK LEVEL: LOW / MODERATE / HIGH / CRITICAL`;
+                    fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=AIzaSyAb8RN6I_vJH1UcVaTuHARon-ZmaSzPYcs_vL0K-tphGyqinInA', {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+                    }).then(r => r.json()).then(ai => {
+                        const text = ai?.candidates?.[0]?.content?.parts?.[0]?.text || 'AI advisory unavailable.';
+                        aiOutput.innerHTML = text.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>');
+                        aiOutput.style.display = 'block'; aiLoading.style.display = 'none';
+                    }).catch(() => { aiOutput.textContent = 'AI advisory failed.'; aiOutput.style.display = 'block'; aiLoading.style.display = 'none'; });
+                });
+        });
+    </script>
+</body>
+</html>
