@@ -1,157 +1,105 @@
-/**
- * ShelterRoutingEngine - Manages nearest shelters, distance calculations,
- * travel time estimates, and route generation matching Screen 2 and Screen 3.
- */
+import { haversineKm, formatDistance, formatMinutes } from "../lib/geo.js";
+import { ROAD_CORRIDORS } from "../data/roads.js";
 
-import { FACILITIES } from "../data/facilities.js";
+export const SPEEDS_KMH = { walking: 4.5, driving: 28 };
+const MODES = new Set(["walking", "driving"]);
 
+/** Nearest-shelter search and routing (live provider → offline corridor fallback). */
 export class ShelterRoutingEngine {
-    constructor(locationEngine) {
-        this.locationEngine = locationEngine;
-        this.facilities = FACILITIES;
-        this.activeRoute = null;
-        this.selectedFacility = null;
-    }
+  constructor({ facilities, corridors = ROAD_CORRIDORS }) {
+    this.facilities = facilities;
+    this.corridors = corridors;
+  }
 
-    /**
-     * Get nearest evacuation shelters from given coordinates
-     * @param {number} userLat 
-     * @param {number} userLng 
-     * @param {number} [limit=5]
-     * @returns {Array<Object>} list of nearest shelters
-     */
-    getNearestShelters(userLat, userLng, limit = 5) {
-        return this.getNearestFacilitiesByCategory(userLat, userLng, "shelter", limit);
-    }
+  getFacility(id) {
+    return this.facilities.find((f) => f.id === id) ?? null;
+  }
 
-    /**
-     * Get nearest facilities by category (shelter, hospital, fire_station, police_station)
-     * @param {number} userLat 
-     * @param {number} userLng 
-     * @param {string} category 
-     * @param {number} [limit=5]
-     * @returns {Array<Object>}
-     */
-    getNearestFacilitiesByCategory(userLat, userLng, category = "shelter", limit = 5) {
-        const filtered = this.facilities.filter(f => f.category === category);
-
-        const withCalculations = filtered.map(fac => {
-            const distanceKm = this.locationEngine.calculateHaversineDistanceKm(
-                userLat, userLng, fac.lat, fac.lng
-            );
-
-            // Walking speed: ~4.5 km/h -> 13.3 minutes per km + 2 min buffer
-            const walkTimeMinutes = Math.max(1, Math.round(distanceKm * 13.3 + 2));
-            // Driving speed (emergency/traffic): ~30 km/h -> 2 minutes per km + 2 min buffer
-            const driveTimeMinutes = Math.max(1, Math.round(distanceKm * 2.0 + 2));
-
-            return {
-                ...fac,
-                distanceKm: parseFloat(distanceKm.toFixed(2)),
-                distanceFormatted: `${distanceKm.toFixed(1)} km`,
-                walkTimeMinutes,
-                walkTimeFormatted: `Walk ${walkTimeMinutes} min`,
-                driveTimeMinutes,
-                driveTimeFormatted: `Drive ${driveTimeMinutes} min`,
-                capacityFormatted: fac.capacity ? `Capacity: ${fac.capacity}` : "Capacity: -/-",
-                callDialUri: fac.phone ? `tel:${fac.phone.replace(/[^0-9+]/g, "")}` : null
-            };
-        });
-
-        withCalculations.sort((a, b) => a.distanceKm - b.distanceKm);
-        return withCalculations.slice(0, limit);
-    }
-
-    /**
-     * Select a shelter and generate the route from user location
-     * Matches Screen 3: Route to a shelter
-     * @param {string} facilityId 
-     * @param {number} userLat 
-     * @param {number} userLng 
-     * @returns {Object} Route result & shelter info card
-     */
-    selectFacilityAndRoute(facilityId, userLat, userLng) {
-        const facility = this.facilities.find(f => f.id === facilityId);
-        if (!facility) {
-            throw new Error(`Facility with ID "${facilityId}" not found.`);
-        }
-
-        const distanceKm = this.locationEngine.calculateHaversineDistanceKm(
-            userLat, userLng, facility.lat, facility.lng
-        );
-        const walkTimeMinutes = Math.max(1, Math.round(distanceKm * 13.3 + 2));
-        const driveTimeMinutes = Math.max(1, Math.round(distanceKm * 2.0 + 2));
-
-        // Generate realistic intermediate route waypoints
-        const waypoints = this.generateRouteWaypoints(
-            { lat: userLat, lng: userLng },
-            { lat: facility.lat, lng: facility.lng }
-        );
-
-        this.selectedFacility = facility;
-        this.activeRoute = {
-            facilityId: facility.id,
-            origin: { lat: userLat, lng: userLng },
-            destination: { lat: facility.lat, lng: facility.lng, name: facility.name },
-            distanceKm: parseFloat(distanceKm.toFixed(2)),
-            distanceFormatted: `${distanceKm.toFixed(1)} km`,
-            walkTimeMinutes,
-            walkTimeFormatted: `Walk ${walkTimeMinutes} min`,
-            driveTimeMinutes,
-            driveTimeFormatted: `Drive ${driveTimeMinutes} min`,
-            waypoints,
-            shelterInfoCard: {
-                id: facility.id,
-                name: facility.name,
-                address: facility.address,
-                phone: facility.phone,
-                capacity: facility.capacity || "-/-",
-                amenities: facility.amenities || [],
-                distanceFormatted: `${distanceKm.toFixed(1)} km`,
-                walkTimeFormatted: `Walk ${walkTimeMinutes} min`,
-                driveTimeFormatted: `Drive ${driveTimeMinutes} min`,
-                callAction: facility.phone ? `tel:${facility.phone.replace(/[^0-9+]/g, "")}` : null
-            }
+  /** Straight-line nearest facilities of a type, enriched with display-ready ETAs. */
+  getNearest(lat, lng, { limit = 3, type = "shelter" } = {}) {
+    return this.facilities
+      .filter((f) => f.type === type)
+      .map((f) => {
+        const distanceKm = haversineKm(lat, lng, f.lat, f.lng);
+        const walkMinutes = (distanceKm / SPEEDS_KMH.walking) * 60;
+        const driveMinutes = (distanceKm / SPEEDS_KMH.driving) * 60;
+        return {
+          ...f,
+          distanceKm: Number(distanceKm.toFixed(3)),
+          distanceFormatted: formatDistance(distanceKm),
+          walkMinutes: Math.max(1, Math.round(walkMinutes)),
+          walkTimeFormatted: `${formatMinutes(walkMinutes)} walk`,
+          driveMinutes: Math.max(1, Math.round(driveMinutes)),
+          driveTimeFormatted: `${formatMinutes(driveMinutes)} drive`,
         };
+      })
+      .sort((a, b) => a.distanceKm - b.distanceKm)
+      .slice(0, limit);
+  }
 
-        return this.activeRoute;
+  /** Approximate polyline along the arterial corridor between two points. */
+  corridorPath(from, to) {
+    const nearestIdx = (p) => {
+      let idx = 0, min = Infinity;
+      this.corridors.forEach((c, i) => {
+        const d = haversineKm(p.lat, p.lng, c[0], c[1]);
+        if (d < min) { min = d; idx = i; }
+      });
+      return idx;
+    };
+    const a = nearestIdx(from), b = nearestIdx(to);
+    const pts = [[from.lat, from.lng]];
+    const step = a <= b ? 1 : -1;
+    for (let i = a; ; i += step) { pts.push(this.corridors[i]); if (i === b) break; }
+    pts.push([to.lat, to.lng]);
+    return pts;
+  }
+
+  /**
+   * @param {{from:{lat:number,lng:number}, shelterId:string, mode?:'walking'|'driving',
+   *          routeProvider?:(from,to,mode)=>Promise<{coordinates:number[][],distanceKm:number,durationMin:number}|null>}} opts
+   */
+  async getRoute({ from, shelterId, mode = "driving", routeProvider }) {
+    if (!MODES.has(mode)) throw new RangeError(`mode must be one of: ${[...MODES].join(", ")}`);
+    const shelter = this.getFacility(shelterId);
+    if (!shelter) throw new RangeError(`Unknown facility "${shelterId}"`);
+    const to = { lat: shelter.lat, lng: shelter.lng };
+
+    let live = null;
+    if (routeProvider) {
+      try { live = await routeProvider(from, to, mode); } catch { live = null; }
     }
 
-    /**
-     * Clear the current active route (Screen 3: "Clear Route" button)
-     */
-    clearRoute() {
-        this.activeRoute = null;
-        this.selectedFacility = null;
-        return { cleared: true };
+    let coordinates, distanceKm, durationMin, source;
+    if (live?.coordinates?.length > 1) {
+      ({ coordinates, distanceKm, durationMin } = live);
+      source = "routing-service";
+    } else {
+      const direct = haversineKm(from.lat, from.lng, to.lat, to.lng);
+      const path = this.corridorPath(from, to);
+      let along = 0;
+      for (let i = 0; i < path.length - 1; i++) along += haversineKm(path[i][0], path[i][1], path[i + 1][0], path[i + 1][1]);
+      if (along <= direct * 1.6) {
+        coordinates = path; distanceKm = Math.max(0.2, along); source = "offline-corridor";
+      } else {
+        // The coarse corridor would be a long detour: show a straight line with a typical 1.3x road factor instead.
+        coordinates = [[from.lat, from.lng], [to.lat, to.lng]]; distanceKm = Math.max(0.2, direct * 1.3); source = "offline-straight-line";
+      }
+      durationMin = (distanceKm / SPEEDS_KMH[mode]) * 60;
     }
 
-    /**
-     * Get current active route state
-     */
-    getActiveRoute() {
-        return this.activeRoute;
-    }
-
-    /**
-     * Generates intermediate road-following waypoints between two points
-     */
-    generateRouteWaypoints(start, end) {
-        const points = [ [start.lat, start.lng] ];
-        const steps = 4;
-        const dLat = (end.lat - start.lat) / steps;
-        const dLng = (end.lng - start.lng) / steps;
-
-        // Add slight pseudo-grid road deviations
-        for (let i = 1; i < steps; i++) {
-            const jitter = (i % 2 === 0 ? 0.0003 : -0.0003);
-            points.push([
-                parseFloat((start.lat + dLat * i + jitter).toFixed(5)),
-                parseFloat((start.lng + dLng * i - jitter).toFixed(5))
-            ]);
-        }
-
-        points.push([end.lat, end.lng]);
-        return points;
-    }
+    return {
+      mode,
+      source,
+      approximate: source !== "routing-service",
+      distanceKm: Number(distanceKm.toFixed(2)),
+      distanceFormatted: formatDistance(distanceKm),
+      durationMin: Math.max(1, Math.round(durationMin)),
+      durationFormatted: formatMinutes(durationMin),
+      coordinates,
+      shelter: { id: shelter.id, name: shelter.name, address: shelter.address, capacity: shelter.capacity ?? null, phone: shelter.phone ?? null, lat: shelter.lat, lng: shelter.lng },
+      callUrl: shelter.phone ? `tel:${shelter.phone.replace(/[^0-9+]/g, "")}` : null,
+      directionsUrl: `https://www.google.com/maps/dir/?api=1&origin=${from.lat},${from.lng}&destination=${to.lat},${to.lng}&travelmode=${mode}`,
+    };
+  }
 }

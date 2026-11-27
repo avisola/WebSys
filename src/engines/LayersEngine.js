@@ -1,116 +1,64 @@
-/**
- * LayersEngine - Controls the state of map hazard layers, facility marker toggles,
- * basemap styles, and opacity matching Screen 5 (Layers Menu).
- */
-
-import { HAZARD_LAYERS_CONFIG, FACILITY_LAYERS_CONFIG, BASEMAP_STYLES } from "../data/hazardLayers.js";
-
+/** Layer / facility / basemap state for the Layers menu. Pure state container. */
 export class LayersEngine {
-    constructor() {
-        this.hazardLayers = JSON.parse(JSON.stringify(HAZARD_LAYERS_CONFIG));
-        this.facilityLayers = JSON.parse(JSON.stringify(FACILITY_LAYERS_CONFIG));
-        this.baseMap = BASEMAP_STYLES.STREET;
-        this.layerOpacity = 0.70; // 70% default
-        this.isMenuOpen = false;
-    }
+  constructor({ layers, facilityLayers, basemaps, severityLegend, defaultOpacity = 0.7 }) {
+    this.layers = layers;
+    this.facilityLayers = facilityLayers;
+    this.basemaps = basemaps;
+    this.severityLegend = severityLegend;
+    this.defaultOpacity = defaultOpacity;
+    this.resetFilters();
+  }
 
-    /**
-     * Get list of all hazard layers and their enabled state
-     */
-    getHazardLayers() {
-        return this.hazardLayers;
-    }
+  resetFilters() {
+    this.visible = new Set(this.layers.filter((l) => l.defaultOn).map((l) => l.id));
+    this.facilities = Object.fromEntries(this.facilityLayers.map((f) => [f.id, f.defaultOn]));
+    this.opacity = this.defaultOpacity;
+    this.basemap = this.basemaps[0].id;
+    return this.getState();
+  }
 
-    /**
-     * Get list of facility layers and their enabled state
-     */
-    getFacilityLayers() {
-        return this.facilityLayers;
-    }
+  #layer(id) {
+    const l = this.layers.find((x) => x.id === id);
+    if (!l) throw new RangeError(`Unknown hazard layer "${id}"`);
+    return l;
+  }
 
-    /**
-     * Toggle a specific hazard layer on or off
-     * @param {string} layerId 
-     * @param {boolean} [forceState]
-     */
-    toggleHazardLayer(layerId, forceState) {
-        const layer = this.hazardLayers.find(l => l.id === layerId);
-        if (!layer) throw new Error(`Hazard layer "${layerId}" not found.`);
-        layer.enabled = forceState !== undefined ? forceState : !layer.enabled;
-        return layer;
-    }
+  toggleHazardLayer(id, force) {
+    this.#layer(id);
+    const on = force ?? !this.visible.has(id);
+    if (on) this.visible.add(id); else this.visible.delete(id);
+    return on;
+  }
 
-    /**
-     * Toggle a facility category on or off
-     * @param {string} facilityId 
-     * @param {boolean} [forceState]
-     */
-    toggleFacilityLayer(facilityId, forceState) {
-        const fac = this.facilityLayers.find(f => f.id === facilityId);
-        if (!fac) throw new Error(`Facility category "${facilityId}" not found.`);
-        fac.enabled = forceState !== undefined ? forceState : !fac.enabled;
-        return fac;
-    }
+  setOpacity(value) {
+    const v = Number(value);
+    if (!Number.isFinite(v)) throw new RangeError("opacity must be a number");
+    this.opacity = Math.min(1, Math.max(0.1, v));
+    return this.opacity;
+  }
 
-    /**
-     * Switch base map style (street or satellite)
-     * @param {string} style 
-     */
-    setBaseMap(style) {
-        if (!Object.values(BASEMAP_STYLES).includes(style)) {
-            throw new Error(`Invalid basemap style: ${style}. Choose "street" or "satellite".`);
-        }
-        this.baseMap = style;
-        return this.baseMap;
-    }
+  toggleFacility(id, force) {
+    if (!(id in this.facilities)) throw new RangeError(`Unknown facility layer "${id}"`);
+    this.facilities[id] = force ?? !this.facilities[id];
+    return this.facilities[id];
+  }
 
-    getBaseMap() {
-        return this.baseMap;
-    }
+  setBaseMap(id) {
+    if (!this.basemaps.some((b) => b.id === id)) throw new RangeError(`Unknown basemap "${id}"`);
+    this.basemap = id;
+    return id;
+  }
 
-    /**
-     * Set hazard layer opacity (between 0.20 and 1.0)
-     * @param {number} opacity 
-     */
-    setLayerOpacity(opacity) {
-        const clamped = Math.min(1.0, Math.max(0.20, opacity));
-        this.layerOpacity = clamped;
-        return this.layerOpacity;
-    }
+  /** Legend for whatever is visible: the unified Low/Medium/High scale + each layer's own classes. */
+  getLegend() {
+    const active = this.layers.filter((l) => this.visible.has(l.id));
+    return {
+      scale: this.severityLegend,
+      layers: active.map((l) => ({ id: l.id, title: l.title, classes: l.classes.map(({ name, sev }) => ({ name, sev })) })),
+    };
+  }
 
-    getLayerOpacity() {
-        return this.layerOpacity;
-    }
-
-    /**
-     * Reset all layers, facilities, and basemap to default state (Screen 5: "Reset Filters")
-     */
-    resetFilters() {
-        this.hazardLayers = JSON.parse(JSON.stringify(HAZARD_LAYERS_CONFIG));
-        this.facilityLayers = JSON.parse(JSON.stringify(FACILITY_LAYERS_CONFIG));
-        this.baseMap = BASEMAP_STYLES.STREET;
-        this.layerOpacity = 0.70;
-        return this.getFilterSnapshot();
-    }
-
-    /**
-     * Returns full snapshot of active filters
-     */
-    getFilterSnapshot() {
-        return {
-            activeHazardLayers: this.hazardLayers.filter(l => l.enabled).map(l => l.id),
-            activeFacilityLayers: this.facilityLayers.filter(f => f.enabled).map(f => f.id),
-            baseMap: this.baseMap,
-            layerOpacity: this.layerOpacity
-        };
-    }
-
-    setMenuOpen(open) {
-        this.isMenuOpen = !!open;
-        return this.isMenuOpen;
-    }
-
-    isMenuVisible() {
-        return this.isMenuOpen;
-    }
+  getState() {
+    return { visible: [...this.visible], opacity: this.opacity, basemap: this.basemap, facilities: { ...this.facilities } };
+  }
 }

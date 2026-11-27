@@ -1,104 +1,74 @@
-# BantayBatangas — Core Logic Architecture
+# BantayBatangas
 
-> **CS-3101 Project by:** Amber Loveine Dadap, Ivy Emerald Julongbayan, Gian Christian Vitug  
-> **System:** BantayBatangas (AI-Integrated Risk Assessment & Disaster Evacuation System for Batangas City)
+> **CS-3101 Project by:** Amber Loveine Dadap, Ivy Emerald Julongbayan, Gian Christian Vitug
+> AI-integrated hazard risk assessment & evacuation-shelter finder for Batangas City.
 
-This repository contains the pure, headless **business logic layer** for BantayBatangas. It is completely decoupled from any UI/DOM framework or mandatory backend, while providing an optional lightweight Node.js API server if backend proxying is needed.
-
----
-
-## 🏗️ Architecture Overview
-
-The logic is organized into clean, single-responsibility domain engines orchestrated by a central facade:
+Three clean layers, zero runtime dependencies (Node 18+ only):
 
 ```
-BantayBatangas/
-├── src/
-│   ├── core/
-│   │   ├── BantayBatangasCore.js    # Master headless application facade & state manager
-│   │   └── EventEmitter.js          # Zero-dependency observer / pub-sub
-│   ├── engines/
-│   │   ├── LocationEngine.js        # Geocoding, reverse geocoding & boundary check
-│   │   ├── HazardAssessmentEngine.js# Flooding, Landslide, Storm Surge & Seismic tables
-│   │   ├── ShelterRoutingEngine.js  # Haversine distance, travel times (walk/drive), routing
-│   │   ├── BantayBotEngine.js       # AI Advisory, quick questions, action cards
-│   │   ├── LayersEngine.js          # Hazard layers, facilities & basemap state
-│   │   ├── HotlinesEngine.js        # Directory, search, categories, favorites & dial actions
-│   │   └── WeatherEngine.js         # Live weather & hazard-weather compound risk analysis
-│   ├── data/
-│   │   ├── barangays.js             # Batangas City 105 barangays & boundary polygon
-│   │   ├── faults.js                # PHIVOLCS active faults (Batangas Bay Fault, etc.)
-│   │   ├── facilities.js            # Designated shelters, hospitals, fire, police
-│   │   ├── hotlines.js              # CDRRMO, BFP, PNP, BatMC, Red Cross, 911
-│   │   └── hazardLayers.js          # Hazard layer metadata & color legends
-│   └── server/
-│       └── apiServer.js             # Optional zero-dependency backend REST server
-├── test/
-│   ├── verifyLogic.js               # Automated Node.js test script
-│   └── test_runner.html             # Browser-based test runner with live snapshot
-├── index.js                         # Library entry point
-└── package.json
+public/            UI            Landing · Map & Results · Route · BantayBot · Layers · Hotlines (vanilla JS + Leaflet)
+src/server/        BACKEND       REST API + static server (node:http), raster reader, boundary cache, routing/LLM providers
+src/core, engines/ LOGIC         Headless domain engines + facade. No DOM, no HTTP, all I/O injected
+src/data, data/    DATA          Barangays, shelters, hotlines, fault trace, PPDO hazard rasters
 ```
 
----
+The UI never contains rules or data — it only calls the API. The logic layer is usable on its own (`import { BantayBatangasCore } from "./index.js"`).
 
-## 📱 Mapping Logic Directly to Wireframe Screens
+## Run
 
-| Screen # | Wireframe Screen | Underlying Engine & Logic Method |
-|---|---|---|
-| **Screen 1** | **Start Page** (Find Your Hazards) | `app.searchLocation(query)`<br>`app.setLocationByCoordinates(lat, lng)`<br>`locationEngine.isInsideCity(lat, lng)` |
-| **Screen 2** | **Map & Results Page** (Main Page) | `app.getHazardAssessment()`<br>• Flooding Hazard (`LOW`, `HIGH`, etc.)<br>• Landslide Hazard<br>• Storm Surge Hazard<br>• Seismic Table (Nearest Fault, Ground Rupture, Shaking, Liquefaction, Tsunami)<br>`app.getNearestShelters()` |
-| **Screen 3** | **Route to a Shelter** | `app.selectShelterAndRoute(shelterId)`<br>• Calculates distance (km), walking ETA, driving ETA, capacity<br>• Generates route waypoints<br>`app.clearRoute()` |
-| **Screen 4** | **AI Chat Box** (BantayBot) | `app.askBot(messageText)`<br>• Injects real-time hazard, weather, and shelter context<br>• Handles Quick Questions ("Where is the nearest shelter?", "Is my area flood-prone?", "What should I do now?")<br>• Dispatches action cards with buttons (`SHOW_ROUTE`, `DETAILS`) |
-| **Screen 5** | **Layers Menu** | `app.toggleHazardLayer(id)`<br>`app.toggleFacility(id)`<br>`app.setBaseMap("street" \| "satellite")`<br>`app.resetFilters()` |
-| **Screen 6** | **Emergency Hotlines** | `app.getPriorityHotline()` (911 Banner)<br>`app.getFilteredHotlines({ category, query })`<br>`app.saveHotline(id)` / `app.getSavedHotlines()`<br>`app.triggerCall(id)` (`tel:...` payload) |
-
----
-
-## 🚀 Quick Usage Example
-
-```javascript
-import { BantayBatangasCore } from "./src/core/BantayBatangasCore.js";
-
-const app = new BantayBatangasCore();
-
-// 1. User searches location or uses GPS
-await app.setLocationByQuery("Alangilan");
-
-// 2. Read calculated hazard results
-const assessment = app.getHazardAssessment();
-console.log("Flooding Hazard:", assessment.hazardLevels.flooding.level);
-console.log("Seismic Fault:", assessment.seismicAssessmentResults.nearestActiveFault);
-console.log("Ground Shaking:", assessment.seismicAssessmentResults.groundShaking);
-
-// 3. Find closest evacuation shelters
-const shelters = app.getNearestShelters();
-console.log(`Top Shelter: ${shelters[0].name} (${shelters[0].distanceFormatted}, ${shelters[0].walkTimeFormatted})`);
-
-// 4. Generate route to the shelter
-const route = app.selectShelterAndRoute(shelters[0].id);
-
-// 5. Ask BantayBot
-const reply = await app.askBot("Where is the nearest shelter?");
-console.log(reply.text);
-
-// 6. Access Hotlines
-const hotlines = app.getFilteredHotlines({ category: "DISASTER_DRRM" });
+```bash
+npm start            # → http://127.0.0.1:3000      (or on Windows: ./run.ps1)
+npm test             # 23 logic tests + 22 API tests
+npm run build:layers # regenerate public/assets/layers/* from data/rasters/* (only if you change the rasters)
 ```
 
----
+Optional environment variables (see `.env.example`): `PORT`, `HOST`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `OSRM_URL`.
 
-## 🧪 Testing the Logic
+## Screens → logic → API
 
-1. **In the Browser (No setup required):**
-   - Double-click or open `test/test_runner.html` in any web browser to see the live test suite pass with real-time JSON snapshots.
+| Screen | UI | Logic (`BantayBatangasCore`) | API |
+|---|---|---|---|
+| 1 Start page | `pages/landing.js` | `searchLocation`, `setLocationByQuery`, `isInsideCity` | `GET /api/search`, `GET /api/assess` |
+| 2 Map & Results | `pages/dashboard.js`, `components/sidebar.js` | `analyze` / `getHazardAssessment`, `getNearestShelters` | `GET /api/assess`, `GET /api/weather` |
+| 3 Route to a shelter | sidebar route card + map polyline | `selectShelterAndRoute`, `clearRoute` | `GET /api/route` |
+| 4 BantayBot | `components/bot.js` | `askBot` (rules first, optional LLM) | `POST /api/bot` |
+| 5 Layers menu | layers panel, basemap popover, legend | `toggleHazardLayer`, `toggleFacility`, `setBaseMap`, `resetFilters` | `GET /api/config` |
+| 6 Emergency Hotlines | `pages/hotlines.js` | `getPriorityHotline`, `getFilteredHotlines`, `triggerCall`, `saveHotline` | `GET /api/hotlines` |
 
-2. **In Node.js:**
-   ```bash
-   node test/verifyLogic.js
-   ```
+### API
 
-3. **Optional Backend Server:**
-   ```bash
-   node -e "import('./src/server/apiServer.js').then(m => m.createServer({ port: 3000 }).start())"
-   ```
+| Endpoint | Notes |
+|---|---|
+| `GET /api/assess?lat&lng[&label]` | Location label, hazard levels, 6-row seismic table, 3 nearest shelters, bot greeting. `422 OUTSIDE_CITY`, `400` on bad input |
+| `GET /api/search?q=` | Barangay / facility / `lat, lng` autocomplete (accent & "Sta./Sto." tolerant) |
+| `GET /api/route?lat&lng&shelterId&mode=driving\|walking` | Live OSRM route; falls back to an *approximate* estimate and says so (`approximate: true`) |
+| `GET /api/weather?lat&lng` | Open-Meteo + rain × hazard compound-risk; cached 5 min; `weather: null` if unreachable |
+| `GET /api/hotlines?category&q` | Pinned priority lines + filtered list |
+| `POST /api/bot` `{message, lat, lng}` | Grounded answer; the server rebuilds context itself, it never trusts client-sent hazard data. 20 req/min/IP |
+| `GET /api/config` · `GET /api/boundary` · `GET /api/health` | Layer metadata, cached official city boundary, status |
+
+## How hazard values are produced
+
+`data/rasters/*.png` are the nine PPDO hazard maps. For a point, the server reads that pixel, matches its colour to the nearest legend class and reports it. Nothing is guessed:
+
+- transparent pixel → *not mapped here* ("Little to None" / "Safe")
+- layer failed to load → **"Temporarily Unavailable"** (never a made-up default)
+
+`public/assets/layers/*.png` are display copies recoloured to the Low / Medium / High legend by `scripts/build-layers.js`; the originals stay the source of truth.
+
+## Known limitations (please read)
+
+- **Hazard maps are regional (1:300,000–1:500,000).** Each pixel is roughly 80 m wide. Good for neighbourhood awareness, not for lot-level decisions.
+- **Fault trace is a 3-point approximation** carried over from the prototype (`src/data/faults.js`). Replace it with PHIVOLCS FaultFinder geometry before relying on "Nearest Active Fault" or "Ground Rupture".
+- **93 barangays are listed; Batangas City has 105.** Search and the nearest-barangay label only know the 93.
+- **Nearest shelters are straight-line**, not road distance, until you open a route.
+- **The public OSRM demo server** is for light use; for real traffic run your own and set `OSRM_URL`. Its walking times are computed from distance (the demo only routes cars).
+- **Basemap tiles** (OpenStreetMap / Esri) have their own usage terms; check them before public deployment. The default OpenStreetMap tiles do not require an API key.
+- The city boundary is fetched from ArcGIS and cached in `data/cache/`. If it can't be reached the app uses a coarse bounding box (outside-city rejection is then approximate).
+- Informational tool only — not an official warning system.
+
+## Security notes
+
+- Secrets live in the **server environment only**; the browser never sees an API key.
+- Strict CSP, `nosniff`, no CORS, path-traversal-safe static server, request-body limit, per-IP rate limiting, all DOM output via `textContent`.
+- `data/` (raw rasters, cache) is not web-accessible; only `public/` is served.

@@ -1,306 +1,117 @@
+import { distanceToPolyline, bearingDeg, compassDirection } from "../lib/geo.js";
+
+const RANK = { unavailable: 0, none: 0, low: 1, moderate: 2, high: 3 };
+export const severityRank = (s) => RANK[s] ?? 0;
+
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
 /**
- * HazardAssessmentEngine - Multi-hazard risk assessment and seismic analysis for Batangas City
- * Outputs data matching Screen 2 (Map & Results Page)
+ * Turns raster samples + fault geometry into the values shown on the Results screen.
+ * All hazard values come from the official rasters at the exact point; nothing is guessed.
  */
-
-import { ACTIVE_FAULTS } from "../data/faults.js";
-
 export class HazardAssessmentEngine {
-    constructor(locationEngine) {
-        this.locationEngine = locationEngine;
-        this.faults = ACTIVE_FAULTS;
+  /** @param {{sampler: import("../lib/raster.js").RasterSampler, faults: object[], ruptureBufferKm?: number}} opts */
+  constructor({ sampler, faults, ruptureBufferKm = 0.1 }) {
+    this.sampler = sampler;
+    this.faults = faults;
+    this.ruptureBufferKm = ruptureBufferKm;
+  }
+
+  /** Flood / landslide / storm-surge card. */
+  #card(key, title, layerId, { noneLevel = "Little to None", noneDetail }) {
+    return (lat, lng) => {
+      const r = this.sampler.sample(layerId, lat, lng);
+      if (r.status === "found") {
+        const sev = r.cls.sev === "none" ? "none" : r.cls.sev;
+        return { key, title, level: sev === "none" ? noneLevel : r.cls.short ?? cap(sev), severity: sev, detail: r.cls.name, status: "found" };
+      }
+      if (r.status === "unavailable") {
+        return { key, title, level: "Temporarily Unavailable", severity: "unavailable", detail: "Data layer could not be loaded", status: "unavailable" };
+      }
+      return { key, title, level: noneLevel, severity: "none", detail: noneDetail, status: "none" };
+    };
+  }
+
+  nearestFault(lat, lng) {
+    let best = null;
+    for (const fault of this.faults) {
+      const { distanceKm, nearest } = distanceToPolyline(lat, lng, fault.points);
+      if (!best || distanceKm < best.distanceKm) best = { fault, distanceKm, nearest };
     }
+    if (!best) return null;
+    // direction of the user relative to the fault ("17.5 km northeast of the fault")
+    const bearing = bearingDeg(best.nearest[0], best.nearest[1], lat, lng);
+    return { name: best.fault.name, distanceKm: best.distanceKm, bearing, direction: compassDirection(bearing), approximate: !!best.fault.approximate };
+  }
 
-    /**
-     * Compute comprehensive hazard assessment for given coordinate or resolved location
-     * @param {number} lat 
-     * @param {number} lng 
-     * @param {Object} [options]
-     * @returns {Object} assessment results
-     */
-    evaluatePoint(lat, lng, options = {}) {
-        const locationInfo = this.locationEngine.resolveLocation(lat, lng);
-        const ref = locationInfo.referenceData;
+  assess(lat, lng) {
+    const flooding = this.#card("flooding", "Flooding Hazard", "flood", { noneDetail: "Not in a mapped flood-susceptible zone" })(lat, lng);
+    const landslide = this.#card("landslide", "Landslide Hazard", "rainls", { noneDetail: "Not in a mapped rain-induced landslide zone" })(lat, lng);
+    const stormSurge = this.#card("stormSurge", "Storm Surge Hazard", "surge", { noneDetail: "Inland / outside the mapped storm-surge zone" })(lat, lng);
 
-        // 1. Hazard Levels in this Area (Cards on Screen 2)
-        const floodLevel = this.computeFloodHazard(lat, lng, ref);
-        const landslideLevel = this.computeLandslideHazard(lat, lng, ref);
-        const stormSurgeLevel = this.computeStormSurgeHazard(lat, lng, ref);
+    const fault = this.nearestFault(lat, lng);
+    const faultText = fault
+      ? `Approximately ${fault.distanceKm.toFixed(1)} km ${fault.direction} of the ${fault.name}`
+      : "No active fault data";
 
-        // 2. Seismic Hazard Assessment (Table on Screen 2)
-        const seismicAssessment = this.computeSeismicAssessment(lat, lng, ref);
+    const ruptureNear = fault && fault.distanceKm < this.ruptureBufferKm;
+    const rows = [];
+    const row = (key, label, value, severity, detail) => { rows.push({ key, label, value, severity, ...(detail ? { detail } : {}) }); return value; };
 
-        // 3. Composite Risk Level
-        const overallRisk = this.calculateOverallRisk(floodLevel, landslideLevel, stormSurgeLevel, seismicAssessment);
+    row("nearestActiveFault", "Nearest Active Fault", faultText, "info");
+    const groundRupture = row("groundRupture", "Ground Rupture",
+      ruptureNear ? `Caution; within ${Math.round(this.ruptureBufferKm * 1000)} m of the fault trace` : "Safe", ruptureNear ? "high" : "none");
 
-        return {
-            timestamp: new Date().toISOString(),
-            location: {
-                lat,
-                lng,
-                fullAddress: locationInfo.fullAddress,
-                barangay: locationInfo.matchedBarangay,
-                elevationMeters: ref?.elevationMeters || 20
-            },
-            hazardLevels: {
-                flooding: {
-                    name: "FLOODING HAZARD",
-                    level: floodLevel.level,
-                    description: floodLevel.description,
-                    colorCode: floodLevel.colorCode
-                },
-                landslide: {
-                    name: "LANDSLIDE HAZARD",
-                    level: landslideLevel.level,
-                    description: landslideLevel.description,
-                    colorCode: landslideLevel.colorCode
-                },
-                stormSurge: {
-                    name: "STORM SURGE HAZARD",
-                    level: stormSurgeLevel.level,
-                    description: stormSurgeLevel.description,
-                    colorCode: stormSurgeLevel.colorCode
-                }
-            },
-            seismicAssessmentResults: {
-                nearestActiveFault: seismicAssessment.nearestFaultSummary,
-                groundRupture: seismicAssessment.groundRupture,
-                groundShaking: seismicAssessment.groundShaking,
-                earthquakeInducedLandslide: seismicAssessment.eqLandslide,
-                liquefaction: seismicAssessment.liquefaction,
-                tsunami: seismicAssessment.tsunami
-            },
-            overallRiskScore: overallRisk.score,
-            overallRiskLevel: overallRisk.level,
-            safetyRecommendations: overallRisk.recommendations
-        };
-    }
+    // Ground shaking: legend names are like "PEIS Intensity VIII and above"
+    const sh = this.sampler.sample("shaking", lat, lng);
+    let groundShaking, shakingSev;
+    if (sh.status === "found") {
+      const m = sh.cls.name.match(/Intensity\s+([IVX]+)/i);
+      groundShaking = `Prone; Intensity ${m ? m[1] : "—"}`; shakingSev = sh.cls.sev;
+    } else if (sh.status === "unavailable") { groundShaking = "Temporarily Unavailable"; shakingSev = "unavailable"; }
+    else { groundShaking = "No mapped data for this point"; shakingSev = "none"; }
+    row("groundShaking", "Ground Shaking", groundShaking, shakingSev, sh.cls?.name);
 
-    /**
-     * Compute Flood Hazard Level
-     */
-    computeFloodHazard(lat, lng, ref) {
-        if (ref?.floodSusceptibility) {
-            const level = ref.floodSusceptibility;
-            return {
-                level,
-                description: this.getFloodDescription(level),
-                colorCode: this.getSeverityColor(level)
-            };
-        }
+    // Earthquake-induced landslide
+    const eq = this.sampler.sample("eqls", lat, lng);
+    let eqText, eqSev;
+    if (eq.status === "found") { eqSev = eq.cls.sev; eqText = eqSev === "none" ? "Safe" : `${cap(eqSev)} susceptibility`; }
+    else if (eq.status === "unavailable") { eqText = "Temporarily Unavailable"; eqSev = "unavailable"; }
+    else { eqText = "Safe"; eqSev = "none"; }
+    const earthquakeInducedLandslide = row("earthquakeInducedLandslide", "Earthquake-Induced Landslide", eqText, eqSev, eq.cls?.name);
 
-        // Geometric fallback based on elevation & river proximity
-        const elevation = ref?.elevationMeters ?? 25;
-        if (elevation <= 5) return { level: "HIGH", description: "High flood susceptibility (>1.0m flood depth)", colorCode: "#E74C3C" };
-        if (elevation <= 20) return { level: "MODERATE", description: "Moderate flood susceptibility (0.5m-1.0m flood depth)", colorCode: "#F39C12" };
-        if (elevation <= 40) return { level: "LOW", description: "Low flood susceptibility (<0.5m depth)", colorCode: "#2ECC71" };
-        return { level: "LITTLE TO NONE", description: "Not in active flood prone zone", colorCode: "#95A5A6" };
-    }
+    // Liquefaction
+    const lq = this.sampler.sample("liq", lat, lng);
+    let lqText, lqSev;
+    if (lq.status === "found") { lqSev = lq.cls.sev; lqText = { high: "Highly Susceptible", moderate: "Moderately Susceptible", low: "Low Susceptibility" }[lqSev] ?? "Safe"; }
+    else if (lq.status === "unavailable") { lqText = "Temporarily Unavailable"; lqSev = "unavailable"; }
+    else { lqText = "Safe"; lqSev = "none"; }
+    const liquefaction = row("liquefaction", "Liquefaction", lqText, lqSev, lq.cls?.name);
 
-    /**
-     * Compute Rain-induced Landslide Hazard Level
-     */
-    computeLandslideHazard(lat, lng, ref) {
-        if (ref?.landslideSusceptibility) {
-            const level = ref.landslideSusceptibility;
-            return {
-                level,
-                description: this.getLandslideDescription(level),
-                colorCode: this.getSeverityColor(level)
-            };
-        }
+    // Tsunami: legend names are like "Inundation 2 to 2.99 m"
+    const ts = this.sampler.sample("tsunami", lat, lng);
+    let tsText, tsSev;
+    if (ts.status === "found") {
+      tsSev = ts.cls.sev;
+      tsText = `Prone; ${ts.cls.name.replace(/\s+to\s+/i, "-").replace(/\s+m$/i, "m").replace(/>\s*/, ">")}`;
+    } else if (ts.status === "unavailable") { tsText = "Temporarily Unavailable"; tsSev = "unavailable"; }
+    else { tsText = "Safe"; tsSev = "none"; }
+    const tsunami = row("tsunami", "Tsunami", tsText, tsSev, ts.cls?.name);
 
-        const elevation = ref?.elevationMeters ?? 25;
-        if (elevation > 100) return { level: "HIGH", description: "High susceptibility to steep slope failures", colorCode: "#E74C3C" };
-        if (elevation > 50) return { level: "MODERATE", description: "Moderate slope hazard", colorCode: "#F39C12" };
-        if (elevation > 25) return { level: "LOW", description: "Low slope hazard", colorCode: "#2ECC71" };
-        return { level: "LITTLE TO NONE", description: "Flat terrain; little to no landslide risk", colorCode: "#95A5A6" };
-    }
+    const levels = [flooding, landslide, stormSurge];
+    const worst = [...levels.map((l) => l.severity), shakingSev, eqSev, lqSev, tsSev, ruptureNear ? "high" : "none"]
+      .reduce((a, b) => (severityRank(b) > severityRank(a) ? b : a), "none");
 
-    /**
-     * Compute Storm Surge Hazard Level
-     */
-    computeStormSurgeHazard(lat, lng, ref) {
-        if (ref?.stormSurgeSusceptibility) {
-            const level = ref.stormSurgeSusceptibility;
-            return {
-                level,
-                description: this.getSurgeDescription(level),
-                colorCode: this.getSeverityColor(level)
-            };
-        }
-
-        const elevation = ref?.elevationMeters ?? 25;
-        const isCoastal = ref?.type?.includes("coastal");
-        if (isCoastal && elevation <= 3) return { level: "HIGH", description: "Vulnerable to >2m - 3m surge inundation", colorCode: "#E74C3C" };
-        if (isCoastal && elevation <= 6) return { level: "MODERATE", description: "Vulnerable to 1m - 2m surge inundation", colorCode: "#F39C12" };
-        if (isCoastal && elevation <= 10) return { level: "LOW", description: "Vulnerable to ~1m surge inundation", colorCode: "#2ECC71" };
-        return { level: "LITTLE TO NONE", description: "Inland location; protected from marine surge", colorCode: "#95A5A6" };
-    }
-
-    /**
-     * Compute Seismic Hazard Assessment results table
-     */
-    computeSeismicAssessment(lat, lng, ref) {
-        let nearestFault = null;
-        let minDistanceKm = Infinity;
-
-        for (const fault of this.faults) {
-            const dist = this.locationEngine.calculateHaversineDistanceKm(lat, lng, fault.centerPoint.lat, fault.centerPoint.lng);
-            if (dist < minDistanceKm) {
-                minDistanceKm = dist;
-                nearestFault = fault;
-            }
-        }
-
-        const bearing = this.calculateBearing(nearestFault.centerPoint.lat, nearestFault.centerPoint.lng, lat, lng);
-        const compassDir = this.bearingToCompass(bearing);
-        const nearestFaultSummary = `~${minDistanceKm.toFixed(1)} km ${compassDir} of ${nearestFault.name}`;
-
-        // Ground Rupture: Safe if distance > 100 meters (0.1 km)
-        const groundRupture = minDistanceKm > 0.1 ? "Safe" : "Prone (Within 50m Fault Buffer)";
-
-        // Ground Shaking: Batangas City regional model is PEIS Intensity VIII
-        const groundShaking = ref?.groundShakingPEIS ? `Prone; ${ref.groundShakingPEIS}` : "Prone; Intensity VIII";
-
-        // Earthquake-induced landslide
-        const eqLandslide = (ref?.elevationMeters && ref.elevationMeters > 80)
-            ? (ref.landslideSusceptibility === "HIGH" ? "High Exceedance" : "Moderate Exceedance")
-            : "Safe";
-
-        // Liquefaction
-        let liquefaction = "Safe";
-        if (ref?.liquefactionSusceptibility) {
-            liquefaction = ref.liquefactionSusceptibility === "LITTLE TO NONE" ? "Safe" : ref.liquefactionSusceptibility;
-        } else if (ref?.elevationMeters <= 10) {
-            liquefaction = "Prone (High Susceptibility in alluvial plains)";
-        }
-
-        // Tsunami
-        const tsunami = ref?.tsunamiProne ? "Prone (Low-lying coastal zone)" : "Safe";
-
-        return {
-            nearestFault,
-            distanceKm: minDistanceKm,
-            nearestFaultSummary,
-            groundRupture,
-            groundShaking,
-            eqLandslide,
-            liquefaction,
-            tsunami
-        };
-    }
-
-    /**
-     * Calculate compass bearing between two points
-     */
-    calculateBearing(lat1, lon1, lat2, lon2) {
-        const y = Math.sin((lon2 - lon1) * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180);
-        const x = Math.cos(lat1 * Math.PI / 180) * Math.sin(lat2 * Math.PI / 180) -
-                  Math.sin(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.cos((lon2 - lon1) * Math.PI / 180);
-        const brng = Math.atan2(y, x) * 180 / Math.PI;
-        return (brng + 360) % 360;
-    }
-
-    bearingToCompass(bearing) {
-        const dirs = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
-        const index = Math.round(bearing / 22.5) % 16;
-        return dirs[index];
-    }
-
-    /**
-     * Calculate composite risk level and actionable advice
-     */
-    calculateOverallRisk(flood, landslide, surge, seismic) {
-        const scoreTable = { "VERY HIGH": 4, "HIGH": 3, "MODERATE": 2, "LOW": 1, "LITTLE TO NONE": 0, "SAFE": 0 };
-        const fScore = scoreTable[flood.level.toUpperCase()] || 0;
-        const lScore = scoreTable[landslide.level.toUpperCase()] || 0;
-        const sScore = scoreTable[surge.level.toUpperCase()] || 0;
-        const tScore = seismic.tsunami.includes("Prone") ? 2 : 0;
-        const liqScore = seismic.liquefaction.includes("High") ? 2 : (seismic.liquefaction.includes("Moderate") ? 1 : 0);
-
-        const totalScore = fScore * 1.5 + lScore * 1.5 + sScore * 1.5 + tScore + liqScore;
-
-        let level = "LOW";
-        let recommendations = [];
-
-        if (totalScore >= 8) {
-            level = "CRITICAL";
-            recommendations = [
-                "Immediate evacuation readiness advised if severe weather or earthquake occurs.",
-                "Verify evacuation routes to designated elevated shelters immediately.",
-                "Keep emergency hotlines on speed dial (CDRRMO: 723-8888)."
-            ];
-        } else if (totalScore >= 5) {
-            level = "HIGH";
-            recommendations = [
-                "Prepare Go-Bag with 72 hours of water, food, battery radio, and documents.",
-                "Monitor official CDRRMO Batangas and PAGASA announcements.",
-                "Identify nearest concrete multi-story evacuation facility."
-            ];
-        } else if (totalScore >= 2.5) {
-            level = "MODERATE";
-            recommendations = [
-                "Maintain household disaster plan.",
-                "Check drainage around premises and secure loose roof materials.",
-                "Know the location of your Barangay Disaster Operations Center."
-            ];
-        } else {
-            level = "LOW";
-            recommendations = [
-                "Area has low immediate physical hazard susceptibility under normal conditions.",
-                "Stay informed during monsoon and tropical cyclone passages."
-            ];
-        }
-
-        return {
-            score: parseFloat(totalScore.toFixed(1)),
-            level,
-            recommendations
-        };
-    }
-
-    getSeverityColor(level) {
-        switch ((level || "").toUpperCase()) {
-            case "VERY HIGH":
-            case "CRITICAL":
-                return "#C0392B"; // Red
-            case "HIGH":
-                return "#E74C3C"; // Bright Red
-            case "MODERATE":
-                return "#F39C12"; // Orange
-            case "LOW":
-                return "#2ECC71"; // Green
-            default:
-                return "#95A5A6"; // Grey
-        }
-    }
-
-    getFloodDescription(level) {
-        switch (level) {
-            case "VERY HIGH": return "Greater than 2.0 meters inundation; rapid flooding";
-            case "HIGH": return "1.0 to 2.0 meters flood depth; prolonged inundation";
-            case "MODERATE": return "0.5 to 1.0 meter flood depth; prone during heavy monsoon";
-            case "LOW": return "Less than 0.5 meter flood depth; short duration";
-            default: return "Minimal to no flood risk under standard rainfall";
-        }
-    }
-
-    getLandslideDescription(level) {
-        switch (level) {
-            case "HIGH": return "Steep slopes, debris flow channels and active erosion";
-            case "MODERATE": return "Moderate slope angles with potential creep";
-            case "LOW": return "Gentle slopes; low susceptibility";
-            default: return "Flat alluvial terrain; no landslide susceptibility";
-        }
-    }
-
-    getSurgeDescription(level) {
-        switch (level) {
-            case "HIGH": return "Inundation height > 2.0 to 3.0 meters surges";
-            case "MODERATE": return "Inundation height 1.0 to 2.0 meters surges";
-            case "LOW": return "Inundation height ~1.0 meter surges";
-            default: return "Safe from marine storm surge (inland location)";
-        }
-    }
+    return {
+      coordinates: { lat, lng },
+      hazardLevels: { flooding, landslide, stormSurge },
+      seismicAssessmentResults: {
+        nearestActiveFault: faultText,
+        nearestActiveFaultDetail: fault && { name: fault.name, distanceKm: Number(fault.distanceKm.toFixed(2)), direction: fault.direction, approximate: fault.approximate },
+        groundRupture, groundShaking, earthquakeInducedLandslide, liquefaction, tsunami,
+      },
+      seismicRows: rows,
+      overallSeverity: worst,
+    };
+  }
 }

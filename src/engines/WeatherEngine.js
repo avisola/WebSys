@@ -1,148 +1,79 @@
-/**
- * WeatherEngine - Live weather fetching, forecasting, and hazard-weather risk correlation
- */
+import { severityRank } from "./HazardAssessmentEngine.js";
 
+const WMO = {
+  0: ["☀️", "Clear sky"], 1: ["🌤️", "Mainly clear"], 2: ["⛅", "Partly cloudy"], 3: ["☁️", "Overcast"],
+  45: ["🌫️", "Fog"], 48: ["🌫️", "Rime fog"],
+  51: ["🌦️", "Light drizzle"], 53: ["🌦️", "Drizzle"], 55: ["🌧️", "Dense drizzle"],
+  61: ["🌧️", "Slight rain"], 63: ["🌧️", "Moderate rain"], 65: ["⛈️", "Heavy rain"],
+  80: ["🌦️", "Rain showers"], 81: ["🌧️", "Heavy showers"], 82: ["⛈️", "Violent showers"],
+  95: ["⛈️", "Thunderstorm"], 96: ["⛈️", "Thunderstorm with hail"], 99: ["⛈️", "Severe thunderstorm"],
+};
+export const describeWeatherCode = (code) => WMO[code] ? { icon: WMO[code][0], desc: WMO[code][1] } : { icon: "🌤️", desc: "Fair" };
+
+/** PAGASA-style hourly rainfall bands (mm/h). */
+export const RAIN_BANDS = [
+  { min: 30, level: "red", label: "Torrential rain (red band)" },
+  { min: 15, level: "orange", label: "Intense rain (orange band)" },
+  { min: 7.5, level: "yellow", label: "Heavy rain (yellow band)" },
+];
+
+/** Live weather (Open-Meteo) and rain × hazard compound-risk analysis. */
 export class WeatherEngine {
-    constructor() {
-        this.wmoDescriptions = {
-            0: "Clear sky", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast",
-            45: "Foggy", 48: "Icy fog", 51: "Light drizzle", 53: "Drizzle", 55: "Heavy drizzle",
-            61: "Light rain", 63: "Rain", 65: "Heavy rain", 71: "Light snow", 73: "Snow",
-            75: "Heavy snow", 80: "Light showers", 81: "Showers", 82: "Heavy showers",
-            95: "Thunderstorm", 96: "Thunderstorm with slight hail", 99: "Heavy thunderstorm"
-        };
+  /** @param {{fetchImpl?: typeof fetch, timeoutMs?: number}} opts */
+  constructor({ fetchImpl = globalThis.fetch, timeoutMs = 4000 } = {}) {
+    this.fetch = fetchImpl;
+    this.timeoutMs = timeoutMs;
+  }
 
-        this.wmoIcons = {
-            0: "☀️", 1: "🌤️", 2: "⛅", 3: "☁️",
-            45: "🌫️", 48: "🌫️", 51: "🌦️", 53: "🌧️", 55: "🌧️",
-            61: "🌧️", 63: "🌧️", 65: "🌧️", 80: "🌦️", 81: "🌧️",
-            82: "⛈️", 95: "⛈️", 96: "⛈️", 99: "⛈️"
-        };
-    }
+  async getWeather(lat, lng) {
+    if (!this.fetch) throw new Error("No fetch implementation available");
+    const url = "https://api.open-meteo.com/v1/forecast?" + new URLSearchParams({
+      latitude: lat.toFixed(4), longitude: lng.toFixed(4),
+      current: "temperature_2m,relative_humidity_2m,precipitation,weather_code,wind_speed_10m",
+      daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum",
+      timezone: "Asia/Manila", forecast_days: "4",
+    });
+    const res = await this.fetch(url, { signal: AbortSignal.timeout(this.timeoutMs) });
+    if (!res.ok) throw new Error(`Weather service responded ${res.status}`);
+    return this.normalize(await res.json());
+  }
 
-    /**
-     * Fetch live weather from Open-Meteo API (or fallback if offline/mock)
-     * @param {number} lat 
-     * @param {number} lng 
-     * @returns {Promise<Object>}
-     */
-    async fetchLiveWeather(lat, lng) {
-        const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lng.toFixed(4)}&current=temperature_2m,relativehumidity_2m,precipitation,weathercode,windspeed_10m,visibility&daily=weathercode,temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=Asia%2FManila&forecast_days=4`;
+  normalize(raw) {
+    const c = raw.current, d = raw.daily;
+    const now = describeWeatherCode(c.weather_code);
+    const forecast = (d?.time ?? []).slice(1, 4).map((date, i) => {
+      const w = describeWeatherCode(d.weather_code[i + 1]);
+      const day = new Date(`${date}T00:00:00+08:00`).toLocaleDateString("en-US", { weekday: "short", timeZone: "Asia/Manila" });
+      return { date, day, icon: w.icon, desc: w.desc, maxC: Math.round(d.temperature_2m_max[i + 1]), minC: Math.round(d.temperature_2m_min[i + 1]), rainMm: d.precipitation_sum?.[i + 1] ?? 0 };
+    });
+    return {
+      icon: now.icon, desc: now.desc, code: c.weather_code,
+      tempC: Number(c.temperature_2m.toFixed(1)),
+      rainMm: Number((c.precipitation ?? 0).toFixed(1)),
+      windKph: Number(c.wind_speed_10m.toFixed(1)),
+      humidity: c.relative_humidity_2m,
+      forecast,
+      fetchedAt: new Date().toISOString(),
+    };
+  }
 
-        try {
-            if (typeof fetch === "undefined") {
-                return this.getMockWeather(lat, lng);
-            }
-            const res = await fetch(url);
-            if (!res.ok) throw new Error(`Weather API error: ${res.status}`);
-            const data = await res.json();
-            return this.parseWeatherData(data);
-        } catch (err) {
-            // Graceful fallback to realistic Batangas tropical weather
-            return this.getMockWeather(lat, lng);
-        }
-    }
+  rainBand(rainMm) {
+    return RAIN_BANDS.find((b) => rainMm >= b.min) ?? null;
+  }
 
-    /**
-     * Parse raw Open-Meteo API response into clean UI-ready structure
-     */
-    parseWeatherData(data) {
-        const current = data.current || {};
-        const daily = data.daily || {};
-        const code = current.weathercode || 0;
-
-        const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-        const forecast = [];
-
-        if (daily.time && Array.isArray(daily.time)) {
-            for (let i = 1; i <= Math.min(3, daily.time.length - 1); i++) {
-                const dateObj = new Date(daily.time[i] + "T00:00:00+08:00");
-                const dayCode = daily.weathercode?.[i] || 0;
-                forecast.push({
-                    dayName: days[dateObj.getDay()],
-                    date: daily.time[i],
-                    icon: this.wmoIcons[dayCode] || "🌤️",
-                    condition: this.wmoDescriptions[dayCode] || "Partly cloudy",
-                    tempMax: Math.round(daily.temperature_2m_max?.[i] || 31),
-                    tempMin: Math.round(daily.temperature_2m_min?.[i] || 25),
-                    tempFormatted: `${Math.round(daily.temperature_2m_max?.[i] || 31)}° / ${Math.round(daily.temperature_2m_min?.[i] || 25)}°C`,
-                    rainSumMm: Math.round(daily.precipitation_sum?.[i] || 0)
-                });
-            }
-        }
-
-        return {
-            current: {
-                temperatureC: parseFloat((current.temperature_2m || 29.5).toFixed(1)),
-                temperatureFormatted: `${(current.temperature_2m || 29.5).toFixed(1)}°C`,
-                condition: this.wmoDescriptions[code] || "Partly cloudy",
-                icon: this.wmoIcons[code] || "🌤️",
-                rainMm: parseFloat((current.precipitation || 0).toFixed(1)),
-                windSpeedKmh: parseFloat((current.windspeed_10m || 12).toFixed(1)),
-                humidityPercent: current.relativehumidity_2m || 75,
-                visibilityKm: current.visibility ? parseFloat((current.visibility / 1000).toFixed(1)) : 10.0
-            },
-            forecast,
-            rawCode: code
-        };
-    }
-
-    /**
-     * Correlate weather with physical hazards to detect compound risks
-     */
-    evaluateWeatherImpact(weatherData, hazardAssessment) {
-        const rain = weatherData?.current?.rainMm || 0;
-        const wind = weatherData?.current?.windSpeedKmh || 0;
-        const floodLevel = hazardAssessment?.hazardLevels?.flooding?.level;
-        const landslideLevel = hazardAssessment?.hazardLevels?.landslide?.level;
-
-        const alerts = [];
-
-        if (rain > 15 && (floodLevel === "HIGH" || floodLevel === "VERY HIGH")) {
-            alerts.push({
-                type: "FLASH_FLOOD_WARNING",
-                severity: "HIGH",
-                message: "Active intense rainfall combined with high flood susceptibility presents high flash flood danger."
-            });
-        }
-
-        if (rain > 20 && landslideLevel === "HIGH") {
-            alerts.push({
-                type: "LANDSLIDE_ALERT",
-                severity: "HIGH",
-                message: "Saturated soil from continuous precipitation significantly raises landslide risk on slopes."
-            });
-        }
-
-        if (wind > 45) {
-            alerts.push({
-                type: "GALE_SURGE_ALERT",
-                severity: "MODERATE",
-                message: "High wind speeds may produce elevated swells along coastal barangays (Wawa, Cuta, Libjo)."
-            });
-        }
-
-        return alerts;
-    }
-
-    getMockWeather(lat, lng) {
-        return {
-            current: {
-                temperatureC: 30.2,
-                temperatureFormatted: "30.2°C",
-                condition: "Partly cloudy with brief showers",
-                icon: "⛅",
-                rainMm: 2.4,
-                windSpeedKmh: 14.5,
-                humidityPercent: 78,
-                visibilityKm: 9.5
-            },
-            forecast: [
-                { dayName: "Tomorrow", date: "2026-11-23", icon: "🌧️", condition: "Scattered Rain", tempMax: 31, tempMin: 25, tempFormatted: "31° / 25°C", rainSumMm: 12 },
-                { dayName: "Tue", date: "2026-11-24", icon: "⛈️", condition: "Thunderstorms", tempMax: 29, tempMin: 24, tempFormatted: "29° / 24°C", rainSumMm: 25 },
-                { dayName: "Wed", date: "2026-11-25", icon: "🌤️", condition: "Partly Cloudy", tempMax: 32, tempMin: 25, tempFormatted: "32° / 25°C", rainSumMm: 4 }
-            ],
-            rawCode: 2
-        };
-    }
+  /**
+   * Cross-reference current rainfall with flood / landslide susceptibility.
+   * @returns {{level:'none'|'watch'|'warning', messages:string[]}}
+   */
+  analyzeCompoundRisk(weather, assessment) {
+    if (!weather || !assessment) return { level: "none", messages: [] };
+    const band = this.rainBand(weather.rainMm);
+    if (!band) return { level: "none", messages: [] };
+    const { flooding, landslide } = assessment.hazardLevels;
+    const messages = [`${band.label}: ${weather.rainMm} mm in the last hour.`];
+    let level = "watch";
+    if (severityRank(flooding.severity) >= 2) { messages.push(`Flood susceptibility here is ${flooding.level}. Be ready to move to higher ground.`); level = "warning"; }
+    if (severityRank(landslide.severity) >= 2) { messages.push(`Rain-induced landslide susceptibility here is ${landslide.level}. Avoid slopes and riverbanks.`); level = "warning"; }
+    return { level, messages };
+  }
 }
