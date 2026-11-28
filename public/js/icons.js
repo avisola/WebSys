@@ -18,6 +18,7 @@ export const ICONS = {
   chevUp: stroke('<path d="m6 15 6-6 6 6"/>'),
   chevDown: stroke('<path d="m6 9 6 6 6-6"/>'),
   close: stroke('<path d="M6 6l12 12M18 6 6 18"/>'),
+  refresh: stroke('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>'),
   send: S('<path fill="currentColor" d="M3.400 20.400 21 12 3.400 3.600l-.01 6.500L15 12 3.390 13.900z"/>'),
   external: stroke('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'),
   car: stroke('<path d="M5 16V11l1.800-4.500A2 2 0 0 1 8.700 5h6.600a2 2 0 0 1 1.900 1.500L19 11v5M3 16h18v3H3z"/><circle cx="7.500" cy="16" r=".5"/><circle cx="16.500" cy="16" r=".5"/>'),

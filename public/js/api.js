@@ -37,6 +37,6 @@ export const api = {
   route: (lat, lng, shelterId, mode) => request(`/api/route?${qs({ lat, lng, shelterId, mode })}`),
   weather: (lat, lng) => request(`/api/weather?${qs({ lat, lng })}`),
   hotlines: (category, q) => request(`/api/hotlines?${qs({ category, q })}`),
-  bot: (message, lat, lng) => request("/api/bot", { method: "POST", body: { message, lat, lng }, timeoutMs: 20000 }),
+  bot: (message, lat, lng, history = []) => request("/api/bot", { method: "POST", body: { message, lat, lng, history }, timeoutMs: 20000 }),
   boundary: () => request("/api/boundary"),
 };

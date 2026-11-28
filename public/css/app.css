@@ -193,6 +193,16 @@ body[data-page="map"] #app { height: 100vh; height: 100dvh; }
 .bot-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 12px 8px; } .bot-chip { padding: 5px 11px; border: 0; border-radius: 999px; background: #cdeaa8; color: #234a05; font-size: 11px; } .bot-chip:hover { background: #bfe28f; }
 .bot-compose { display: flex; align-items: center; gap: 8px; padding: 8px 12px 12px; } .bot-input { flex: 1; min-width: 0; height: 36px; padding: 0 14px; border: 1px solid #c9c9c9; border-radius: 999px; font: inherit; font-size: 12.5px; } .bot-input:focus { outline: 2px solid rgba(105,188,21,.55); border-color: var(--green); }
 .bot-send { display: grid; place-items: center; border: 0; background: none; color: var(--green-btn); } .bot-send:hover { color: var(--green-dark); }
+.bot-badge { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--red); color: #fff; font-size: 11px; font-weight: 700; box-shadow: 0 0 0 2px #fff; animation: bot-pulse 1.8s infinite; }
+@keyframes bot-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12); } }
+.bot-checklist { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: #fff; display: grid; gap: 6px; }
+.bot-check-count { font-size: 10.5px; font-weight: 700; color: var(--green-dark); }
+.bot-check-item { display: flex; align-items: flex-start; gap: 7px; font-size: 11.5px; cursor: pointer; }
+.bot-check-item input { margin-top: 2px; accent-color: var(--green-btn); }
+.bot-hotlines { margin-top: 8px; display: grid; gap: 6px; }
+.bot-hotline-card { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border-radius: 10px; background: #fff; border: 1px solid #d5e5c4; color: #1a1a1a; text-decoration: none; font-size: 11.5px; }
+.bot-hotline-card:hover { background: #f2f9e8; border-color: var(--green); }
+.bot-hotline-card span { color: #2e6a00; font-weight: 700; white-space: nowrap; }
 
 /* misc */
 .toast { position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 20px); z-index: 5000; max-width: min(92vw, 460px); padding: 11px 18px; border-radius: 12px; background: #222; color: #fff; font-size: 13px; opacity: 0; pointer-events: none; transition: .2s; } .toast.show { opacity: 1; transform: translate(-50%, 0); }

@@ -25,8 +25,16 @@ export async function mountDashboard(root, params) {
   const bot = createBot({
     quickQuestions: cfg.quickQuestions,
     onAction: (a) => {
-      if (a.type === "SHOW_ROUTE") showRoute(a.shelterId, "driving");
+      if (a.type === "SHOW_ROUTE") showRoute(a.shelterId, a.mode || "driving");
       else if (a.type === "DETAILS") { const m = facilityMarkers.get(a.shelterId); if (m) { map.setView(m.getLatLng(), Math.max(map.getZoom(), 16)); m.openPopup(); } }
+      else if (a.type === "TOGGLE_LAYER" && overlays.has(a.layerId)) {
+        if (a.on === false) state.visible.delete(a.layerId); else state.visible.add(a.layerId);
+        applyOverlays(); renderLayersPanel();
+        const l = cfg.layers.find((x) => x.id === a.layerId);
+        toast(`${l ? l.title : a.layerId} ${state.visible.has(a.layerId) ? "shown" : "hidden"}.`);
+      }
+      else if (a.type === "SWITCH_BASEMAP") { setBasemap(a.basemapId); toast(`Switched to ${a.basemapId} map.`); }
+      else if (a.type === "OPEN_HOTLINES") { location.hash = "#/hotlines"; }
     },
   });
 
