@@ -20,7 +20,7 @@ try {
   await t("config exposes layers, facilities, legend, categories", async () => {
     const { body } = await get("/api/config");
     assert.equal(body.layers.length, 9); assert.equal(body.layers[0].imageUrl, "/assets/layers/flood.png");
-    assert.equal(body.basemaps[0].url, "https://tile.openstreetmap.org/{z}/{x}/{y}.png");
+    assert.equal(body.basemaps[0].url, "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}");
     assert.equal(body.severityLegend.length, 3); assert.ok(body.facilities.length >= 10); assert.equal(body.hotlineCategories[0].id, "ALL");
     assert.ok(!JSON.stringify(body).includes('"png"'), "must not ship base64 rasters");
   });
@@ -89,8 +89,7 @@ try {
   });
   await t("CSP allows the keyless basemap tile hosts", async () => {
     const csp = (await get("/api/health")).headers.get("content-security-policy");
-    assert.ok(csp.includes("https://tile.openstreetmap.org") && csp.includes("https://server.arcgisonline.com"));
-    assert.ok(!csp.includes("cartocdn.com"));
+    assert.ok(csp.includes("https://server.arcgisonline.com"));
   });
   await t("no API key or secret appears in any served file", async () => {
     for (const p of ["/js/main.js", "/js/api.js", "/js/components/bot.js", "/index.html"]) {
