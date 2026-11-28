@@ -22,7 +22,7 @@ if (Test-Path .env) {
 }
 
 $port = if ($env:PORT) { $env:PORT } else { '3000' }
-$url  = "http://localhost:$port"
+$url  = "http://127.0.0.1:$port"
 
 Write-Host "[STARTING] Backend on $url ..." -ForegroundColor Cyan
 $server = Start-Process node -ArgumentList 'src/server/index.js' -PassThru -NoNewWindow
