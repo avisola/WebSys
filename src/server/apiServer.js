@@ -184,7 +184,8 @@ export function createServer({
     "POST /api/bot": async ({ req }) => {
       const body = await readJson(req);
       const hasPoint = body.lat !== undefined && body.lng !== undefined;
-      return core.ask(body.message, hasPoint ? { lat: body.lat, lng: body.lng } : {});
+      const history = Array.isArray(body.history) ? body.history : [];
+      return core.ask(body.message, hasPoint ? { lat: body.lat, lng: body.lng, history } : { history });
     },
   };
 

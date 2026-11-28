@@ -78,7 +78,7 @@ export class BantayBatangasCore extends EventEmitter {
     return { weather, compoundRisk: this.weather.analyzeCompoundRisk(weather, a) };
   }
 
-  async ask(message, { lat, lng } = {}) {
+  async ask(message, { lat, lng, history } = {}) {
     if (typeof message !== "string") throw new ValidationError("message must be a string");
     let ctx = null;
     if (lat !== undefined && lng !== undefined) {
@@ -86,7 +86,7 @@ export class BantayBatangasCore extends EventEmitter {
       const { weather, compoundRisk } = await this.weatherAt(snap.location.lat, snap.location.lng, snap.assessment);
       ctx = { ...snap, weather, compoundRisk };
     }
-    return this.bot.ask(message, ctx);
+    return this.bot.ask(message, ctx, { history });
   }
 
   // ───────────────────────── stateful API (screens 1–6) ─────────────────────────
@@ -134,7 +134,8 @@ export class BantayBatangasCore extends EventEmitter {
   /** Screen 4 */
   async askBot(message) {
     const l = this.state.location;
-    const reply = await this.ask(message, l ? { lat: l.lat, lng: l.lng } : {});
+    const history = this.state.chat.slice(-6).map(({ role, text }) => ({ role, text }));
+    const reply = await this.ask(message, l ? { lat: l.lat, lng: l.lng, history } : { history });
     this.state.chat.push({ role: "user", text: message }, { role: "assistant", ...reply });
     this.emit("chat:message", reply);
     return reply;
