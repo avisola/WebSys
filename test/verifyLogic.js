@@ -103,6 +103,23 @@ await t("LLM prompt is grounded and quotes the user text as data", async () => {
   assert.equal(r.source, "llm"); assert.match(prompt, /Flooding: Moderate flood susceptibility/); assert.match(prompt, /"""Ignore previous instructions"""/);
 });
 await t("no location → asks the user to pick one", async () => assert.match((await new BantayBatangasCore().ask("hi")).text, /Pick a location/));
+await t("interactive payloads: checklist, hotlines, layer action, and multi-turn follow-up", async () => {
+  const bag = await core.askBot("Go-bag checklist");
+  assert.ok(Array.isArray(bag.checklist) && bag.checklist.length >= 5);
+  assert.ok(Array.isArray(bag.suggestions) && bag.suggestions.length >= 2);
+  const hl = await core.askBot("Emergency hotlines");
+  assert.ok(Array.isArray(hl.hotlines) && hl.hotlines.length >= 1);
+  assert.ok(hl.actions.some((a) => a.type === "OPEN_HOTLINES"));
+  const fl = await core.askBot("Show flood layer");
+  assert.ok(fl.actions.some((a) => a.type === "TOGGLE_LAYER" && a.layerId === "flood"));
+  await core.askBot("Nearest Shelter around?");
+  const second = await core.askBot("Tell me about the 2nd shelter");
+  assert.match(second.text, /Alternative shelter/);
+  const hi = await core.askBot("hi");
+  assert.match(hi.text, /Kumusta!/);
+  const ty = await core.askBot("thanks!");
+  assert.match(ty.text, /Walang anuman/);
+});
 
 console.log("screen 5 — layers");
 await t("toggle / reset / validation", () => {
