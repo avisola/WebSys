@@ -23,7 +23,7 @@ export const FACILITY_LAYERS_CONFIG = [
 ];
 
 export const BASEMAP_STYLES = [
-  { id: "street", label: "Street", url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", maxZoom: 19, attribution: "&copy; OpenStreetMap contributors" },
+  { id: "street", label: "Street", url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", maxZoom: 18, attribution: "&copy; Esri" },
   { id: "satellite", label: "Satellite", url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", maxZoom: 18, attribution: "&copy; Esri, Maxar, Earthstar Geographics" },
 ];
 
