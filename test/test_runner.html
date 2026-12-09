@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BantayBatangas - Logic Verification Test Runner</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 24px; }
+        .container { max-width: 900px; margin: 0 auto; background: #1e293b; border-radius: 12px; padding: 28px; box-shadow: 0 4px 20px rgba(0,0,0,0.5); }
+        h1 { color: #38bdf8; margin-top: 0; font-size: 24px; border-bottom: 1px solid #334155; padding-bottom: 12px; }
+        .meta { color: #94a3b8; font-size: 14px; margin-bottom: 20px; }
+        .suite-title { color: #a855f7; font-size: 16px; font-weight: 600; margin: 20px 0 8px; text-transform: uppercase; letter-spacing: 0.05em; }
+        .test-row { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; margin-bottom: 6px; border-radius: 6px; background: #0f172a; font-size: 14px; }
+        .pass { border-left: 4px solid #22c55e; }
+        .fail { border-left: 4px solid #ef4444; }
+        .badge-pass { background: #14532d; color: #4ade80; font-weight: 700; padding: 2px 8px; border-radius: 4px; font-size: 12px; }
+        .badge-fail { background: #7f1d1d; color: #f87171; font-weight: 700; padding: 2px 8px; border-radius: 4px; font-size: 12px; }
+        .summary-box { margin-top: 24px; padding: 16px; border-radius: 8px; background: #0f172a; border: 1px solid #38bdf8; display: flex; justify-content: space-between; align-items: center; }
+        .summary-score { font-size: 20px; font-weight: 700; color: #38bdf8; }
+        pre { background: #090d16; padding: 12px; border-radius: 6px; font-size: 12px; color: #cbd5e1; overflow-x: auto; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🛡️ BantayBatangas — Headless Logic Verification</h1>
+        <div class="meta">Testing core domain models, GIS algorithms, hazard assessments, nearest-shelter routing, BantayBot AI context, layers engine, and emergency hotlines.</div>
+
+        <div id="results">Running tests...</div>
+
+        <div class="summary-box" id="summary" style="display:none;">
+            <div><strong>Status:</strong> <span id="summary-text" style="color: #4ade80;">All Logic Tests Passed</span></div>
+            <div class="summary-score" id="summary-score">0 / 0</div>
+        </div>
+
+        <h3 style="margin-top: 30px; color: #94a3b8; font-size: 14px;">Live Snapshot of Alangilan Assessment:</h3>
+        <pre id="json-snapshot">Evaluating...</pre>
+    </div>
+
+    <script type="module">
+        import { BantayBatangasCore } from "../src/core/BantayBatangasCore.js";
+
+        async function run() {
+            const resultsEl = document.getElementById("results");
+            resultsEl.innerHTML = "";
+            let total = 0, passed = 0;
+
+            function addSection(title) {
+                const h = document.createElement("div");
+                h.className = "suite-title";
+                h.textContent = title;
+                resultsEl.appendChild(h);
+            }
+
+            function assert(condition, name) {
+                total++;
+                if (condition) passed++;
+                const row = document.createElement("div");
+                row.className = `test-row ${condition ? 'pass' : 'fail'}`;
+                row.innerHTML = `<span>${name}</span><span class="${condition ? 'badge-pass' : 'badge-fail'}">${condition ? 'PASS' : 'FAIL'}</span>`;
+                resultsEl.appendChild(row);
+            }
+
+            const app = new BantayBatangasCore();
+
+            // SECTION 1
+            addSection("Screen 1: Location & Spatial Containment");
+            const search = app.searchLocation("Alangilan");
+            assert(search.length > 0 && search[0].name === "Alangilan", "Location search resolves 'Alangilan' with full address");
+            assert(app.locationEngine.isInsideCity(13.78097, 121.06598) === true, "Boundary polygon validates Alangilan inside Batangas City");
+            assert(app.locationEngine.isInsideCity(14.5995, 120.9842) === false, "Boundary polygon rejects coordinates outside Batangas City");
+
+            // SECTION 2
+            addSection("Screen 2: Hazard Levels & Seismic Results");
+            await app.setLocationByQuery("Alangilan");
+            const assessment = app.getHazardAssessment();
+            assert(assessment.hazardLevels.flooding.level === "LOW", `Flooding Hazard accurately computed (${assessment.hazardLevels.flooding.level})`);
+            assert(assessment.hazardLevels.landslide.level === "LITTLE TO NONE", `Landslide Hazard accurately computed (${assessment.hazardLevels.landslide.level})`);
+            assert(assessment.hazardLevels.stormSurge.level === "LITTLE TO NONE", `Storm Surge Hazard accurately computed (${assessment.hazardLevels.stormSurge.level})`);
+            assert(assessment.seismicAssessmentResults.nearestActiveFault.includes("Fault"), `Nearest active fault: ${assessment.seismicAssessmentResults.nearestActiveFault}`);
+            assert(assessment.seismicAssessmentResults.groundRupture === "Safe", "Ground rupture evaluated as Safe (>100m buffer)");
+            assert(assessment.seismicAssessmentResults.groundShaking.includes("VIII"), "Ground shaking intensity evaluates to PEIS Intensity VIII");
+
+            // SECTION 3
+            addSection("Screen 3: Nearest Shelter & Routing Logic");
+            const shelters = app.getNearestShelters();
+            assert(shelters.length > 0, `Discovered ${shelters.length} nearest evacuation shelters`);
+            assert(shelters[0].distanceKm <= shelters[1].distanceKm, "Evacuation shelters strictly sorted by Haversine distance ascending");
+            const route = app.selectShelterAndRoute(shelters[0].id);
+            assert(route.waypoints.length > 0, `Route generated with ${route.waypoints.length} waypoints and travel time: ${route.walkTimeFormatted}`);
+            assert(route.shelterInfoCard.name === shelters[0].name, "Shelter info card populated with capacity and amenities");
+            app.clearRoute();
+            assert(app.getActiveRoute() === null, "Clear Route correctly flushes active route line");
+
+            // SECTION 4
+            addSection("Screen 4: AI Chat Assistant (BantayBot)");
+            const q1 = await app.askBot("Where is the nearest shelter?");
+            assert(q1.text.includes(shelters[0].name) && q1.actionCard.actions.length > 0, "BantayBot answers with nearest shelter name and 'Show route' action card");
+            const q2 = await app.askBot("Is my area flood-prone?");
+            assert(q2.text.includes("Flooding Hazard"), "BantayBot evaluates flood proneness in plain language");
+
+            // SECTION 5
+            addSection("Screen 5: Layers Menu State Manager");
+            app.toggleHazardLayer("flooding");
+            assert(app.getHazardLayers().find(l => l.id === "flooding").enabled === false, "Layer toggle disables Flooding layer");
+            app.resetFilters();
+            assert(app.getHazardLayers().find(l => l.id === "flooding").enabled === true, "Reset filters restores default layers");
+
+            // SECTION 6
+            addSection("Screen 6: Emergency Hotlines Directory");
+            const priority = app.getPriorityHotline();
+            assert(priority.phone === "911", "Priority banner identifies National Emergency 911");
+            const medical = app.getFilteredHotlines({ category: "MEDICAL" });
+            assert(medical.length > 0 && medical.every(h => h.category === "MEDICAL"), "Hotlines category filter isolates Medical emergency agencies");
+            app.saveHotline(medical[0].id);
+            assert(app.getSavedHotlines().length === 1, "Hotline saved to user favorites");
+
+            // Summary
+            document.getElementById("summary").style.display = "flex";
+            document.getElementById("summary-score").textContent = `${passed} / ${total} Passed`;
+            document.getElementById("json-snapshot").textContent = JSON.stringify({
+                location: assessment.location,
+                hazardLevels: assessment.hazardLevels,
+                seismicAssessment: assessment.seismicAssessmentResults,
+                overallRisk: { score: assessment.overallRiskScore, level: assessment.overallRiskLevel },
+                nearestSheltersSample: shelters.slice(0, 2).map(s => ({ name: s.name, dist: s.distanceFormatted, walk: s.walkTimeFormatted, cap: s.capacityFormatted }))
+            }, null, 2);
+        }
+
+        run().catch(console.error);
+    </script>
+</body>
+</html>

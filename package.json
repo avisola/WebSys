@@ -1,0 +1,17 @@
+{
+  "name": "bantay-batangas",
+  "version": "1.0.0",
+  "description": "BantayBatangas - AI-Integrated Risk Assessment & Disaster Evacuation System (UI + logic layer + REST backend)",
+  "type": "module",
+  "main": "index.js",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node src/server/index.js",
+    "start:server": "node -e \"import('./src/server/apiServer.js').then(m => m.createServer({ port: 3000 }).start().then(p => console.log('BantayBatangas API Server running on port', p)))\"",
+    "build:layers": "node scripts/build-layers.js",
+    "test": "node test/verifyLogic.js && node test/verifyApi.js"
+  },
+  "keywords": ["disaster-preparedness", "risk-assessment", "batangas-city", "hazard-map", "seismic-hazard", "evacuation-shelters"],
+  "author": "Amber Loveine Dadap, Ivy Emerald Julongbayan, Gian Christian Vitug (CS-3101)",
+  "license": "ISC"
+}
